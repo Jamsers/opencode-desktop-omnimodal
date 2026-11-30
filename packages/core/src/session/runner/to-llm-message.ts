@@ -11,6 +11,7 @@ import {
 } from "@opencode/ai/effect"
 import type { Model } from "@opencode/schema/model"
 import { Option, Schema } from "effect"
+import { isDocumentMediaType } from "@opencode/ai/utils/media-type"
 import { fileURLToPath } from "url"
 import { SessionMessage } from "../message.js"
 import { SessionCompactionBackground } from "../compaction-background.js"
@@ -63,12 +64,29 @@ const directoryAttachment = (file: FileAttachment): TextPart => ({
     .join("\n")}`,
 })
 
+const mediaLabel = (mime: string) => {
+  if (isDocumentMediaType(mime)) return mime === "application/pdf" ? "PDF" : "Document"
+  if (mime.startsWith("audio/")) return "Audio"
+  if (mime.startsWith("video/")) return "Video"
+  return "Image"
+}
+
+const base64Bytes = (data: string) =>
+  Math.max(0, Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0))
+
 const attachmentContent = (file: FileAttachment): Array<TextPart | MediaPart> => {
   if (file.mime === "text/plain") return [textAttachment(file)]
   if (file.mime === "application/x-directory") return [directoryAttachment(file)]
   if (Mime.isMedia(file.mime)) {
     const location = attachmentLocation(file)
-    return [...(location === undefined ? [] : [Message.text(`Attached file: ${location}`)]), media(file)]
+    const detail = ` (${mediaLabel(file.mime)}, ${file.mime}, ${base64Bytes(file.data)} bytes, in this message)`
+    const description = file.description === undefined ? "" : ` Description: ${file.description}.`
+    if (location === undefined)
+      return [Message.text(`Attached media: ${file.name ?? "inline attachment"}${detail}.${description} No file path is stored.`), media(file)]
+    return [
+      Message.text(`Attached file: ${location}${detail}. Original file remains at ${location}.${description}`),
+      media(file),
+    ]
   }
   return []
 }

@@ -503,13 +503,13 @@ it.effect("auto compaction estimates current content against the buffered prompt
         ...multimodal,
         messages: [...grown.messages, attachment("video/mp4", 5_000_000, "clip.mp4")],
       }),
-    ).toBe(91_001)
+    ).toBe(91_026)
     expect(
       SessionCompaction.estimateContext({
         ...multimodal,
         messages: [...grown.messages, attachment("audio/mpeg", 1_000_000, "tone.mp3")],
       }),
-    ).toBe(92_001)
+    ).toBe(92_026)
     expect(
       SessionCompaction.estimateContext({
         ...multimodal,
@@ -522,7 +522,7 @@ it.effect("auto compaction estimates current content against the buffered prompt
           ),
         ],
       }),
-    ).toBe(100_001)
+    ).toBe(100_043)
 
     const interrupted = { ...assistant, id: SessionMessage.ID.create(), tokens: undefined }
     expect(SessionCompaction.estimateContext({ ...grown, messages: [...grown.messages, interrupted] })).toBe(90_001)
@@ -553,11 +553,11 @@ it.effect("auto compaction estimates current content against the buffered prompt
       files: media.map((file) => ({ mime: file.mime, data: "a".repeat(100_000), source: { type: "inline" } })),
       time: { created: 0 },
     })
-    expect(SessionCompaction.estimateContext({ ...grown, messages: [...messages, user] })).toBe(96_000)
+    expect(SessionCompaction.estimateContext({ ...grown, messages: [...messages, user] })).toBe(96_055)
     for (const [modalities, tokens, fallback] of [
-      [["text", "image"], 92_040, 1_520],
-      [["text", "pdf"], 93_042, 2_021],
-      [["text"], 89_082, 41],
+      [["text", "image"], 92_129, 1_592],
+      [["text", "pdf"], 93_129, 2_092],
+      [["text"], 89_197, 126],
     ] as const) {
       const selected = {
         ...grown,

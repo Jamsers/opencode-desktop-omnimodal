@@ -347,7 +347,9 @@ describe("ReadToolFileSystem", () => {
       const malformedResult = yield* ReadToolFileSystem.read(environment, absolute(malformed), "malformed.txt")
 
       expect(binaryError).toBeInstanceOf(ReadToolFileSystem.BinaryFileError)
-      expect(binaryError.message).toBe("Cannot read binary file: archive.dat")
+      expect(binaryError.message).toBe(
+        "Cannot read binary file: archive.dat (no text or supported media type detected; the original file remains at its path for separate shell processing)",
+      )
       expect(malformedResult).toEqual({ type: "text", content: "hi\uFFFD", offset: 1, lineCount: 1 })
     }),
   )
@@ -807,7 +809,7 @@ describe("ReadToolFileSystem", () => {
 
       expect(error).toBeInstanceOf(ReadToolFileSystem.MediaIngestLimitError)
       expect(error.message).toBe(
-        `Media exceeds ${ReadToolFileSystem.MAX_MEDIA_INGEST_BYTES} byte ingestion limit: oversized.png`,
+        `Media exceeds ${ReadToolFileSystem.MAX_MEDIA_INGEST_BYTES} byte ingestion limit: oversized.png (measured after conversion; the original file remains at its path for separate shell processing)`,
       )
     }),
   )

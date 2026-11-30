@@ -297,7 +297,7 @@ describe("ReadTool", () => {
         signature: expect.not.stringContaining("lineCount"),
       })
       expect(inCodeMode.codeModeCatalog?.tools[0]?.description).toBe(
-        "Read a file or directory: text, images, and PDFs. An image or PDF is attached to the execute result even if the program doesn't return it. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts.",
+        "Read a file or directory: text, images, PDFs, documents, audio, and video. Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts.",
       )
       const demoted = yield* registry.snapshot(undefined, { tools: { direct: new Set(["read"]) } })
       expect(demoted.definitions.map((tool) => tool.name)).toEqual(["read", "execute"])
@@ -367,7 +367,7 @@ describe("ReadTool", () => {
         name: "pixel.png",
       })
       expect(execution.content).toEqual([
-        { type: "text", text: "Image read successfully" },
+        { type: "text", text: "Attached Image pixel.png in this result. Original file remains at pixel.png." },
         { type: "file", uri: `data:image/png;base64,${png}`, mime: "image/png", name: "pixel.png" },
       ])
       expect(readPaths()).toEqual([AbsolutePath.make(path.join(process.cwd(), "pixel.png"))])
@@ -381,7 +381,7 @@ describe("ReadTool", () => {
       if (settled.status !== "completed") return
       expect(settled.metadata).toEqual({ truncated: false })
       expect(settled.content).toMatchObject([
-        { type: "text", text: "Image read successfully" },
+        { type: "text", text: "Attached Image pixel.png in this result. Original file remains at pixel.png." },
         { type: "file", mime: "image/png", uri: `data:image/png;base64,${png}` },
       ])
     }),
@@ -413,7 +413,7 @@ describe("ReadTool", () => {
         mime: "image/png",
       })
       expect(settled.content).toEqual([
-        { type: "text", text: "Image read successfully" },
+        { type: "text", text: "Attached Image large.png in this result. Original file remains at large.png." },
         { type: "file", uri: `data:image/png;base64,${png}`, mime: "image/png", name: "large.png" },
       ])
     }),
@@ -452,7 +452,7 @@ describe("ReadTool", () => {
       ).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Image read successfully" },
+          { type: "text", text: "Attached Image truncated.png in this result. Original file remains at truncated.png." },
           { type: "text", text: "[1 image omitted: could not be decoded.]" },
         ],
       })
@@ -479,7 +479,7 @@ describe("ReadTool", () => {
       ).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Image read successfully" },
+          { type: "text", text: "Attached Image wide.png in this result. Original file remains at wide.png." },
           { type: "text", text: "[1 image omitted: could not be resized below the image size limit.]" },
         ],
       })
@@ -639,7 +639,7 @@ describe("ReadTool", () => {
       ).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Image read successfully" },
+          { type: "text", text: "Attached Image pixel.png in this result. Original file remains at pixel.png." },
           { type: "text", text: "[1 image omitted: could not be resized below the image size limit.]" },
         ],
       })
@@ -686,7 +686,7 @@ describe("ReadTool", () => {
           name: "document.pdf",
         },
         content: [
-          { type: "text", text: "PDF read successfully" },
+          { type: "text", text: "Attached PDF document.pdf in this result. Original file remains at document.pdf." },
           { type: "file", uri: `data:application/pdf;base64,${pdf}`, mime: "application/pdf", name: "document.pdf" },
         ],
       })
@@ -700,7 +700,7 @@ describe("ReadTool", () => {
           {
             name: "pixel.png",
             mime: "image/png",
-            text: "Image read successfully",
+            text: "Attached Image pixel.png in this result. Original file remains at pixel.png.",
             bytes: Buffer.from(
               "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
               "base64",
@@ -709,7 +709,7 @@ describe("ReadTool", () => {
           {
             name: "document.pdf",
             mime: "application/pdf",
-            text: "PDF read successfully",
+            text: "Attached PDF document.pdf in this result. Original file remains at document.pdf.",
             bytes: Buffer.from("%PDF-1.7\ncontent"),
           },
         ]
@@ -757,7 +757,14 @@ describe("ReadTool", () => {
             input: { path: "archive.dat", offset: 2, limit: 1 },
           },
         }),
-      ).toEqual({ status: "error", error: { type: "unknown", message: "Cannot read binary file: archive.dat" } })
+      ).toEqual({
+        status: "error",
+        error: {
+          type: "unknown",
+          message:
+            "Cannot read binary file: archive.dat (no text or supported media type detected; the original file remains at its path for separate shell processing)",
+        },
+      })
       expect(readPaths()).toEqual([AbsolutePath.make(path.join(process.cwd(), "archive.dat"))])
     }),
   )
@@ -1356,7 +1363,10 @@ describe("ReadTool", () => {
           expect(pdf).toMatchObject({
             status: "completed",
             content: [
-              { type: "text", text: "PDF read successfully" },
+              {
+                type: "text",
+                text: "Attached PDF skill://guide/references/guide.pdf in this result. Original file remains at skill://guide/references/guide.pdf.",
+              },
               {
                 type: "file",
                 uri: `data:application/pdf;base64,${Buffer.from("%PDF-1.7\nguide").toString("base64")}`,

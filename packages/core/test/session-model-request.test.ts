@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Message, ToolMessage, ToolResultPart, Media, UserMessage } from "@opencode/ai/effect"
-import { boundImages, unsupportedParts } from "@opencode/core/session/model-request"
+import { boundImages, describeMediaInputs, unsupportedParts } from "@opencode/core/session/model-request"
 
 const capabilities = (input: string[]) => ({ tools: true, input, output: ["text"] })
 
@@ -19,8 +19,12 @@ describe("SessionModelRequest.unsupportedParts", () => {
 
     expect(messages[0]?.content).toEqual([
       Message.text("Describe these files"),
-      Message.text('ERROR: Cannot read "logo.png" (this model does not support image input). Inform the user.'),
-      Message.text('ERROR: Cannot read "document.pdf" (this model does not support pdf input). Inform the user.'),
+      Message.text(
+        'ERROR: Cannot attach "logo.png" (image) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
+      ),
+      Message.text(
+        'ERROR: Cannot attach "document.pdf" (pdf) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
+      ),
     ])
   })
 
@@ -52,7 +56,7 @@ describe("SessionModelRequest.unsupportedParts", () => {
           { type: "text", text: "Image read successfully" },
           {
             type: "text",
-            text: 'ERROR: Cannot read "logo.png" (this model does not support image input). Inform the user.',
+            text: 'ERROR: Cannot attach "logo.png" (image) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
           },
         ],
       },
@@ -86,7 +90,9 @@ describe("SessionModelRequest.unsupportedParts", () => {
 
     expect(result[0]?.content).toEqual([
       ...user,
-      Message.text('ERROR: Cannot read "d.gif" (this model does not support image/gif input). Inform the user.'),
+      Message.text(
+        'ERROR: Cannot attach "d.gif" (image/gif) natively: this model accepts image/png, image/jpeg, image/webp. The original file remains at its path for separate processing. Inform the user.',
+      ),
     ])
     expect(result[1]?.content[0]).toMatchObject({
       type: "tool-result",
@@ -96,7 +102,7 @@ describe("SessionModelRequest.unsupportedParts", () => {
           { type: "text", text: "Image read successfully" },
           {
             type: "text",
-            text: 'ERROR: Cannot read "e.gif" (this model does not support image/gif input). Inform the user.',
+            text: 'ERROR: Cannot attach "e.gif" (image/gif) natively: this model accepts image/png, image/jpeg, image/webp. The original file remains at its path for separate processing. Inform the user.',
           },
         ],
       },
@@ -113,7 +119,9 @@ describe("SessionModelRequest.unsupportedParts", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     const message = Message.user({ type: "media", media: Media.base64("UEsDBA==", docx), filename: "notes.docx" })
     expect(unsupportedParts([message], capabilities(["text"]))[0]?.content).toEqual([
-      Message.text('ERROR: Cannot read "notes.docx" (this model does not support pdf input). Inform the user.'),
+      Message.text(
+        'ERROR: Cannot attach "notes.docx" (pdf) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
+      ),
     ])
     expect(unsupportedParts([message], capabilities(["text", "pdf"]))[0]?.content).toEqual(message.content)
   })
@@ -174,7 +182,10 @@ describe("SessionModelRequest.unsupportedParts", () => {
         type: "content",
         value: [
           { type: "text", text: "Read" },
-          { type: "text", text: "ERROR: Cannot read pdf (this model does not support pdf input). Inform the user." },
+          {
+            type: "text",
+            text: "ERROR: Cannot attach pdf natively: this model supports text. The original file remains at its path for separate processing. Inform the user.",
+          },
         ],
       },
     })
@@ -254,5 +265,26 @@ describe("SessionModelRequest.boundImages", () => {
         value: [{ type: "text" }, { type: "file", name: "second.png" }],
       },
     })
+  })
+})
+
+describe("SessionModelRequest.describeMediaInputs", () => {
+  test("lists native inputs and neutrally names both perception and separate processing", () => {
+    const text = describeMediaInputs(capabilities(["text", "image", "audio", "video", "pdf"]))
+    expect(text).toContain("perceives text, image, audio, video, pdf natively")
+    expect(text).toContain("original file on disk is unchanged")
+    expect(text).toContain("ffmpeg")
+    expect(text.toLowerCase()).not.toContain("prefer")
+    expect(text.toLowerCase()).not.toContain("do not use")
+  })
+
+  test("normalizes raw mime inputs to broad kinds", () => {
+    const text = describeMediaInputs(capabilities(["text/plain", "image/png", "audio/mpeg", "video/mp4", "application/pdf"]))
+    expect(text).toContain("perceives text, image, audio, video, pdf natively")
+  })
+
+  test("reports text-only models and no native media", () => {
+    expect(describeMediaInputs(capabilities(["text"]))).toContain("perceives text natively")
+    expect(describeMediaInputs(capabilities([]))).toContain("perceives no inputs natively")
   })
 })

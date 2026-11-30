@@ -38,12 +38,13 @@ type Missing = { input: string; requested: FileAccess.Target; context: FileAcces
 const description = (codemode: boolean) =>
   codemode
     ? [
-        "Read a file or directory: text, images, and PDFs.",
-        "An image or PDF is attached to the execute result even if the program doesn't return it.",
+        "Read a file or directory: text, images, PDFs, documents, audio, and video.",
+        "Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path.",
         `A call returns one page, at most ${ReadToolFileSystem.MAX_READ_LINES} lines or ${ReadToolFileSystem.MAX_READ_BYTES / 1024} KB, and \`next\` is where the following page starts.`,
       ].join(" ")
     : [
         "Read the contents of a file or directory. Supports text files, images, PDFs, documents (DOCX, XLSX, PPTX), audio, and video.",
+        `Text is returned as line-numbered pages (at most ${ReadToolFileSystem.MAX_READ_LINES} lines or ${ReadToolFileSystem.MAX_READ_BYTES / 1024} KB per call). Media is attached as message content when the model supports it (converted to webp/mp3/mp4 when needed, up to 20 MiB after conversion); the original file remains at its path.`,
         "Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line.",
         "Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
       ].join(" ")
@@ -390,7 +391,10 @@ export const toModelContent = (
 ) => {
   if (output.type === "media")
     return [
-      { type: "text", text: `${readLabel(output.mime)} read successfully` },
+      {
+        type: "text",
+        text: `Attached ${readLabel(output.mime)} ${path} in this result. Original file remains at ${path}.`,
+      },
       {
         type: "file",
         uri: `data:${output.mime};base64,${Buffer.from(output.bytes).toString("base64")}`,

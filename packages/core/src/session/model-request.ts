@@ -34,6 +34,7 @@ import type { Content } from "@opencode/schema/tool"
 import { Cause, Context, Effect, Layer, Result, Stream } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
+import { IMAGE_SHORT_SIDE, MAX_INLINE_BYTES, VIDEO_FPS, VIDEO_SHORT_SIDE } from "@opencode/util/media-spec"
 import { App } from "../app.js"
 import { Instructions } from "../instructions/index.js"
 import { Permission } from "../permission.js"
@@ -104,6 +105,33 @@ export const outputLimit = (limit: Model.Info["limit"], inputTokens?: Input["inp
   return Math.min(requested, Math.max(OUTPUT_TOKEN_MIN, room))
 }
 
+const inputKinds = (input: readonly string[]): ReadonlySet<string> => {
+  const kinds = new Set<string>()
+  const values = input.map((item) => item.toLowerCase())
+  if (values.some((item) => item === "text" || item.startsWith("text/"))) kinds.add("text")
+  if (values.some((item) => item === "image" || item.startsWith("image/"))) kinds.add("image")
+  if (values.some((item) => item === "audio" || item.startsWith("audio/"))) kinds.add("audio")
+  if (values.some((item) => item === "video" || item.startsWith("video/"))) kinds.add("video")
+  if (values.some((item) => item === "pdf" || isDocumentMediaType(item))) kinds.add("pdf")
+  return kinds
+}
+
+/** Factual, neutral summary of what this model perceives natively and how media is reduced for ingestion. */
+export const describeMediaInputs = (capabilities: Model.Capabilities): string => {
+  const kinds = inputKinds(capabilities.input)
+  const supported = ["text", "image", "audio", "video", "pdf"].filter((kind) => kinds.has(kind))
+  const perceives =
+    supported.length === 0
+      ? "This model perceives no inputs natively."
+      : `This model perceives ${supported.join(", ")} natively.`
+  const limit = `${MAX_INLINE_BYTES / (1024 * 1024)} MiB`
+  return [
+    perceives,
+    `Media attached to a prompt or returned by \`read\` may be converted when needed for ingestion: images to image/webp (short side at most ${IMAGE_SHORT_SIDE}px), audio to audio/mpeg, video to video/mp4 (short side at most ${VIDEO_SHORT_SIDE}px, ${VIDEO_FPS}fps). PDFs and office documents are attached in their document form. The attached copy is at most ${limit} after conversion.`,
+    "The original file on disk is unchanged and remains at its path. You may perceive the attached copy, process the original separately with shell tools (for example ffmpeg for extraction, transcription, or editing), or both, as the task requires.",
+  ].join(" ")
+}
+
 export const baseTranscript = (input: {
   readonly agent: Agent.Info
   readonly model: SessionRunnerModel.Resolved
@@ -112,6 +140,11 @@ export const baseTranscript = (input: {
   readonly messages: ReadonlyArray<SessionMessage.Info>
 }) => {
   const providerMetadataKey = input.model.model.route.providerMetadataKey ?? input.model.model.provider
+  // Audio and video are the inputs models least expect to perceive natively, so they are named explicitly;
+  // text, image and PDF need no additional announcement.
+  const kinds = inputKinds(input.model.capabilities.input)
+  const mediaPart =
+    kinds.has("audio") || kinds.has("video") ? SystemPart.make(describeMediaInputs(input.model.capabilities)) : undefined
   return {
     providerMetadataKey,
     system: [
@@ -124,6 +157,7 @@ export const baseTranscript = (input: {
         ...SystemPart.make(Instructions.join(input.initial)),
         metadata: { experimental: { instructions: input.initial } },
       },
+      ...(mediaPart ? [mediaPart] : []),
     ].filter((part) => part.text.length > 0),
     // Hooks read each stored message's metadata on the messages built from it; `prepare` strips it before the request.
     messages: input.messages.flatMap((message) =>
@@ -154,13 +188,15 @@ const unsupportedMedia = (
 ) => {
   const modality = mimeToModality(mime)
   if (!modality) return
-  const unsupported = !capabilities.input.some((item) => item.startsWith(modality))
-    ? modality
-    : provider === "xai" && modality === "image" && !XAI_IMAGE_MIMES.has(mime.toLowerCase())
-      ? mime
-      : undefined
+  const mimeSpecific =
+    provider === "xai" && modality === "image" && !XAI_IMAGE_MIMES.has(mime.toLowerCase()) ? mime : undefined
+  const unsupported = !capabilities.input.some((item) => item.startsWith(modality)) ? modality : mimeSpecific
   if (!unsupported) return
-  return `ERROR: Cannot read ${name ? `"${name}"` : modality} (this model does not support ${unsupported} input). Inform the user.`
+  const subject = name ? `"${name}" (${unsupported})` : unsupported
+  if (mimeSpecific !== undefined)
+    return `ERROR: Cannot attach ${subject} natively: this model accepts image/png, image/jpeg, image/webp. The original file remains at its path for separate processing. Inform the user.`
+  const supported = capabilities.input.join(", ") || "none"
+  return `ERROR: Cannot attach ${subject} natively: this model supports ${supported}. The original file remains at its path for separate processing. Inform the user.`
 }
 
 // The inline budget counts base64 characters, which are ASCII, so a string's length is its size without scanning it.

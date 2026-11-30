@@ -25,7 +25,7 @@ export class BinaryFileError extends Schema.TaggedError<BinaryFileError>()("Read
   resource: Schema.String,
 }) {
   override get message() {
-    return `Cannot read binary file: ${this.resource}`
+    return `Cannot read binary file: ${this.resource} (no text or supported media type detected; the original file remains at its path for separate shell processing)`
   }
 }
 
@@ -37,7 +37,7 @@ export class MediaIngestLimitError extends Schema.TaggedError<MediaIngestLimitEr
   },
 ) {
   override get message() {
-    return `Media exceeds ${this.maximumBytes} byte ingestion limit: ${this.resource}`
+    return `Media exceeds ${this.maximumBytes} byte ingestion limit: ${this.resource} (measured after conversion; the original file remains at its path for separate shell processing)`
   }
 }
 

@@ -171,6 +171,10 @@ describe("toLLMMessages", () => {
         role: "user",
         content: [
           { type: "text", text: "Inspect this image" },
+          {
+            type: "text",
+            text: "Attached media: hello.png (Image, image/png, 5 bytes, in this message). No file path is stored.",
+          },
           { type: "media", media: Media.base64("aGVsbG8=", "image/png"), filename: "hello.png" },
         ],
       }),
@@ -220,8 +224,20 @@ Recent work
     )
     expect(message?.content).toEqual([
       { type: "text", text: "Inspect these" },
+      {
+        type: "text",
+        text: "Attached media: clip.mp3 (Audio, audio/mpeg, 5 bytes, in this message). No file path is stored.",
+      },
       { type: "media", media: Media.base64("aGVsbG8=", "audio/mpeg"), filename: "clip.mp3" },
+      {
+        type: "text",
+        text: "Attached media: clip.mp4 (Video, video/mp4, 5 bytes, in this message). No file path is stored.",
+      },
       { type: "media", media: Media.base64("aGVsbG8=", "video/mp4"), filename: "clip.mp4" },
+      {
+        type: "text",
+        text: `Attached media: notes.docx (Document, ${docx}, 5 bytes, in this message). No file path is stored.`,
+      },
       { type: "media", media: Media.base64("aGVsbG8=", docx), filename: "notes.docx" },
     ])
   })
@@ -520,7 +536,12 @@ Earlier work
 
     expect(messages[0]?.content).toEqual([
       { type: "text", text: "Inspect this image" },
+      { type: "text", text: "Attached media: image.png (Image, image/png, 4 bytes, in this message). No file path is stored." },
       { type: "media", media: Media.base64(data, "image/png"), filename: "image.png" },
+      {
+        type: "text",
+        text: "Attached media: document.pdf (PDF, application/pdf, 4 bytes, in this message). No file path is stored.",
+      },
       { type: "media", media: Media.base64("JVBERg==", "application/pdf"), filename: "document.pdf" },
     ])
   })
@@ -550,7 +571,10 @@ Earlier work
 
     expect(messages[0]?.content).toEqual([
       { type: "text", text: "Inspect this image" },
-      { type: "text", text: `Attached file: ${location}` },
+      {
+        type: "text",
+        text: `Attached file: ${location} (Image, image/png, 4 bytes, in this message). Original file remains at ${location}.`,
+      },
       { type: "media", media: Media.base64(data, "image/png"), filename: "IMG_3480.JPG" },
     ])
   })
@@ -589,11 +613,15 @@ Earlier work
         type: "text",
         text: "\n\nAttached directory: src/\n\nindex.ts",
       },
+      {
+        type: "text",
+        text: "Attached media: preview.png (Image, image/png, 4 bytes, in this message). No file path is stored.",
+      },
       { type: "media", media: Media.base64(data, "image/png"), filename: "preview.png" },
     ])
   })
 
-  test("does not add attachment location text for non-local provider media", () => {
+  test("labels provider media without adding location text", () => {
     const data = Base64.make("AAECAw==")
     const messages = toLLMMessages(
       [
@@ -617,6 +645,7 @@ Earlier work
 
     expect(messages[0]?.content).toEqual([
       { type: "text", text: "Inspect this image" },
+      { type: "text", text: "Attached media: image.png (Image, image/png, 4 bytes, in this message). No file path is stored." },
       { type: "media", media: Media.base64(data, "image/png"), filename: "image.png" },
     ])
   })
@@ -661,7 +690,12 @@ Earlier work
 
     expect(messages[0]?.content).toEqual([
       { type: "text", text: "[Image 1] [Image 1] [Image 2]" },
+      { type: "text", text: "Attached media: image.png (Image, image/png, 4 bytes, in this message). No file path is stored." },
       { type: "media", media: Media.base64(data, "image/png"), filename: "image.png" },
+      {
+        type: "text",
+        text: "Attached media: image.png (Image, image/png, 4 bytes, in this message). Description: alternate use. No file path is stored.",
+      },
       {
         type: "media",
         media: Media.base64(data, "image/png"),
