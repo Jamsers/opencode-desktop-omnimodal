@@ -85,7 +85,7 @@ export function createComposerAttachments(
 
         return result?.path ?? ""
       })
-      .catch((error: unknown) => {
+      .catch((error) => {
         failed = true
         input.onError(error)
 

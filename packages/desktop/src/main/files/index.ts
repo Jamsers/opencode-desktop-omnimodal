@@ -68,6 +68,7 @@ function make(
 ) {
   // Conversions outlive a single RPC call so the renderer can cancel an in-flight encode.
   const conversions = new Map<string, AbortController>()
+
   // The first start that exists; none when even home is gone, which leaves the system to choose.
   const start = Effect.fnUntraced(function* (requested: string | undefined, save = false) {
     for (const candidate of pickerStarts(requested, app.getPath("home"), save)) {

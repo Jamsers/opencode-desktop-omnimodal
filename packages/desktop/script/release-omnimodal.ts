@@ -20,23 +20,31 @@ import path from "node:path"
 import { TARGETS, hostTargets } from "./build-omnimodal"
 
 const REPO = Bun.env.GH_REPO ?? "Jamsers/opencode-desktop-omnimodal"
+
 const desktop = path.resolve(import.meta.dirname, "..")
 
 // electron-updater resolves the installer from the same release via the manifest's relative file
 // names; each platform reads only its own manifest.
-const MANIFESTS: Record<string, string> = {
+const MANIFESTS = {
   "win-x64": "latest.yml",
   "linux-x64": "latest-linux.yml",
   "mac-arm64": "latest-mac.yml",
-}
+} as const satisfies Record<string, string>
 
 const args = process.argv.slice(2)
+
 const attach = args.includes("--attach")
+
 const dryRun = args.includes("--dry-run")
+
 const skipBuild = args.includes("--skip-build")
+
 const bump = args.find((arg) => arg.startsWith("--bump="))?.slice("--bump=".length)
+
 const notesFile = args.find((arg) => arg.startsWith("--notes="))?.slice("--notes=".length)
+
 const requestedTargets = args.find((arg) => arg.startsWith("--targets="))?.slice("--targets=".length)
+
 const version = args.find((arg) => /^\d+\.\d+\.\d+$/.test(arg)) ?? (await bumpedVersion(bump))
 
 // Fork versions start at 1.0.0 and never follow upstream's 2.x numbering (AGENTS.md, Fork Build).
@@ -44,6 +52,7 @@ if (!/^1\.\d+\.\d+$/.test(version))
   throw new Error(`Invalid fork version '${version}': releases use 1.x.y and never reuse upstream 2.x numbers`)
 
 const tag = `omnimodal-v${version}`
+
 const existing = await $`git tag --list ${tag}`.text().then((out) => out.trim())
 
 if (attach && !existing) throw new Error(`Cannot attach: ${tag} does not exist; run a full release first`)
@@ -76,6 +85,7 @@ const assets = await stage()
 
 if (dryRun) {
   console.log(`\ndry run: would publish ${tag} to ${REPO} with:`)
+
   for (const asset of assets) console.log(`  ${path.basename(asset)}`)
   process.exit(0)
 }
@@ -87,10 +97,12 @@ if (attach) {
 }
 
 await publish(assets, notesFile ? await Bun.file(notesFile).text() : await releaseNotes())
+
 console.log(`\nReleased ${tag}: https://github.com/${REPO}/releases/tag/${tag}`)
 
 async function stage() {
   await Bun.$`mkdir -p ${staging}`
+
   const files = (
     await Array.fromAsync(
       new Bun.Glob(`opencode-desktop-omnimodal-{${targets.join(",")}}.{exe*,deb,rpm,AppImage*,dmg,zip*}`).scan({
@@ -99,9 +111,13 @@ async function stage() {
     )
   ).sort()
 
-  for (const name of targets) files.push(MANIFESTS[name]!)
+  for (const name of targets) files.push(
+    // SAFETY: only the named targets are staged; each names a manifest above.
+    MANIFESTS[name as keyof typeof MANIFESTS]!,
+  )
 
   for (const file of files) await Bun.$`cp ${path.join(desktop, "dist", file)} ${staging}`
+
   return files.map((file) => path.join(staging, file))
 }
 
@@ -117,6 +133,7 @@ async function publish(assets: string[], notes = "") {
 
 async function createRelease(token: string, notes: string) {
   const head = await $`git rev-parse HEAD`.text().then((out) => out.trim())
+
   const response = await fetch(`https://api.github.com/repos/${REPO}/releases`, {
     method: "POST",
     headers: headers(token),
@@ -131,6 +148,8 @@ async function createRelease(token: string, notes: string) {
   })
 
   if (!response.ok) throw new Error(`Failed to create release: ${response.status} ${await response.text()}`)
+
+  // SAFETY: the 201 response body is GitHub's release object; createRelease only reads its id.
   return (await response.json()) as { id: number }
 }
 
@@ -140,6 +159,8 @@ async function existingRelease(token: string) {
   })
 
   if (!response.ok) throw new Error(`Failed to find ${tag}: ${response.status} ${await response.text()}`)
+
+  // SAFETY: the 200 response body is GitHub's release object; existingRelease only reads its id and assets.
   return (await response.json()) as { id: number; assets: { name: string }[] }
 }
 
@@ -151,11 +172,13 @@ async function uploadAsset(token: string, releaseId: number, file: string) {
 
     if (release.assets.some((asset) => asset.name === name)) {
       console.log(`kept:   ${name}`)
+
       return
     }
   }
 
   console.log(`upload: ${name}`)
+
   const response = await fetch(
     `https://uploads.github.com/repos/${REPO}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`,
     {
@@ -179,12 +202,14 @@ function headers(token: string) {
 
 async function githubToken() {
   const fromEnv = Bun.env.GH_TOKEN ?? Bun.env.GITHUB_TOKEN
+
   if (fromEnv) return fromEnv
   const proc = Bun.spawn(["git", "credential", "fill"], { stdin: "pipe", stdout: "pipe" })
   proc.stdin.write("protocol=https\nhost=github.com\n\n")
   proc.stdin.end()
   const out = await new Response(proc.stdout).text()
   await proc.exited
+
   return out
     .split("\n")
     .find((line) => line.startsWith("password="))
@@ -193,14 +218,18 @@ async function githubToken() {
 
 async function bumpedVersion(kind: string | undefined) {
   if (!kind) throw new Error("Pass a version (1.0.2) or --bump=patch|minor|major")
+
   const latest = await $`git tag --list "omnimodal-v*" --sort=-version:refname`
     .text()
     .then((out) => out.split("\n")[0]?.trim())
 
   if (!latest) throw new Error("No omnimodal-v* tags yet; pass an explicit version for the first release")
   const [major = 0, minor = 0, patch = 0] = latest.slice("omnimodal-v".length).split(".").map(Number)
+
   if (kind === "major") return `${major + 1}.0.0`
+
   if (kind === "minor") return `${major}.${minor + 1}.0`
+
   return `${major}.${minor}.${patch + 1}`
 }
 
@@ -208,11 +237,14 @@ async function releaseNotes() {
   const base = await $`git tag --list "omnimodal-v*" --sort=-version:refname`
     .text()
     .then((out) => out.split("\n")[0]?.trim())
+
   const upstream = await $`git describe --tags --abbrev=0 --match="v2.*" HEAD`
     .text()
     .then((out) => out.trim())
     .catch(() => "unknown")
+
   const log = await $`git log --oneline --no-merges ${base ? `${base}..HEAD` : "-15"}`.text()
+
   return `Personal OpenCode fork with omnimodal file ingestion: audio, video, and document attachments (OpenRouter \`file\` inputs) via drag-and-drop, paste, \`@\` mentions, and agent Reads.
 
 Built on upstream OpenCode ${upstream}.

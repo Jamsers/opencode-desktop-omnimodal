@@ -31,7 +31,7 @@ import { WriteTool } from "@opencode/core/tool/plugin/write"
 import { elsewhere } from "./fixture/target-environment"
 import { withTempDir } from "./fixture/tmpdir"
 import { testEffect } from "./lib/effect"
-import { executeTool, registerToolPlugin, toolIdentity } from "./lib/tool"
+import { executeTool, noToolCalls, registerToolPlugin, toolIdentity } from "./lib/tool"
 
 const fileToolsNode = makeLocationNode({
   name: "test/file-tool-plugins",
@@ -139,6 +139,7 @@ describe("Code Mode Bun", () => {
         yield* Effect.promise(() => fs.writeFile(file, "session\n"))
         const result = yield* CodeModeTool.create(
           { tools: new Map() },
+          { full: true, agents: false },
           () => Effect.die("The program calls no tools."),
           yield* Permission.Service,
           yield* CodeModeTool.services,
@@ -153,7 +154,7 @@ describe("Code Mode Bun", () => {
               await notes.delete()
               return [...first, second, await notes.exists(), new Bun.Glob("notes.txt").scanSync()]`,
           },
-          { sessionID, ...toolIdentity, id: Tool.CallID.make("call_bun"), progress: () => Effect.void },
+          { sessionID, ...toolIdentity, id: Tool.CallID.make("call_bun"), progress: () => Effect.void, tool: noToolCalls },
         )
 
         expect(JSON.parse(result.output.output)).toEqual([4, 4, "one\n", true, 4, true, "two\n", false, []])

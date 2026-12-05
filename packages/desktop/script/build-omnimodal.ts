@@ -28,7 +28,7 @@ export type Target = {
   hosts: string[]
 }
 
-export const TARGETS: Record<string, Target> = {
+export const TARGETS = {
   "win-x64": {
     cli: "windows-x64-baseline",
     desktop: "windows-x64",
@@ -47,7 +47,7 @@ export const TARGETS: Record<string, Target> = {
     builder: "--mac",
     hosts: ["darwin"],
   },
-}
+} as const satisfies Record<string, Target>
 
 export function hostTargets() {
   return Object.entries(TARGETS)
@@ -59,9 +59,12 @@ if (import.meta.main) {
   const version = Bun.env.OPENCODE_VERSION ?? "1.0.0"
   const installer = process.argv.includes("--installer")
   const name = process.argv.find((arg) => arg.startsWith("--target="))?.slice("--target=".length) ?? defaultHostTarget()
-  const target = TARGETS[name]
 
-  if (!target) throw new Error(`Unknown target '${name}'; expected one of ${Object.keys(TARGETS).join(", ")}`)
+  if (!(name in TARGETS))
+    throw new Error(`Unknown target '${name}'; expected one of ${Object.keys(TARGETS).join(", ")}`)
+
+  // SAFETY: TARGETS is asserted to be a Record<string, Target> above, so only its known targets can name it.
+  const target = TARGETS[name as keyof typeof TARGETS]
 
   if (!target.hosts.includes(process.platform))
     throw new Error(
@@ -89,6 +92,8 @@ if (import.meta.main) {
 
 function defaultHostTarget() {
   if (process.platform === "darwin") return "mac-arm64"
+
   if (process.platform === "linux") return "linux-x64"
+
   return "win-x64"
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Message, ToolMessage, ToolResultPart, Media, UserMessage } from "@opencode/ai/effect"
+import { Message, ToolMessage, ToolResultPart, Media, UserMessage, TextPart } from "@opencode/ai/effect"
 import { boundImages, describeMediaInputs, unsupportedParts } from "@opencode/core/session/model-request"
 
 const capabilities = (input: string[]) => ({ tools: true, input, output: ["text"] })
@@ -9,7 +9,7 @@ describe("SessionModelRequest.unsupportedParts", () => {
     const messages = unsupportedParts(
       [
         Message.user([
-          Message.text("Describe these files"),
+          TextPart.make("Describe these files"),
           { type: "media", media: Media.base64("aGVsbG8=", "image/png"), filename: "logo.png" },
           { type: "media", media: Media.base64("JVBERg==", "application/pdf"), filename: "document.pdf" },
         ]),
@@ -18,11 +18,11 @@ describe("SessionModelRequest.unsupportedParts", () => {
     )
 
     expect(messages[0]?.content).toEqual([
-      Message.text("Describe these files"),
-      Message.text(
+      TextPart.make("Describe these files"),
+      TextPart.make(
         'ERROR: Cannot attach "logo.png" (image) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
       ),
-      Message.text(
+      TextPart.make(
         'ERROR: Cannot attach "document.pdf" (pdf) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
       ),
     ])
@@ -90,7 +90,7 @@ describe("SessionModelRequest.unsupportedParts", () => {
 
     expect(result[0]?.content).toEqual([
       ...user,
-      Message.text(
+      TextPart.make(
         'ERROR: Cannot attach "d.gif" (image/gif) natively: this model accepts image/png, image/jpeg, image/webp. The original file remains at its path for separate processing. Inform the user.',
       ),
     ])
@@ -119,7 +119,7 @@ describe("SessionModelRequest.unsupportedParts", () => {
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     const message = Message.user({ type: "media", media: Media.base64("UEsDBA==", docx), filename: "notes.docx" })
     expect(unsupportedParts([message], capabilities(["text"]))[0]?.content).toEqual([
-      Message.text(
+      TextPart.make(
         'ERROR: Cannot attach "notes.docx" (pdf) natively: this model supports text. The original file remains at its path for separate processing. Inform the user.',
       ),
     ])
@@ -129,7 +129,7 @@ describe("SessionModelRequest.unsupportedParts", () => {
 
   test("returns the same messages when nothing is unsupported", () => {
     const messages = [
-      Message.user([Message.text("hi"), { type: "media", media: Media.base64("aGVsbG8=", "image/png") }]),
+      Message.user([TextPart.make("hi"), { type: "media", media: Media.base64("aGVsbG8=", "image/png") }]),
       Message.assistant("hello"),
       Message.tool(
         ToolResultPart.make({
@@ -218,7 +218,7 @@ describe("SessionModelRequest.boundImages", () => {
     const result = boundImages(messages)
 
     expect(result[0]).toBeInstanceOf(UserMessage)
-    expect(result[0]?.content).toEqual([Message.text(expect.stringContaining("image was removed"))])
+    expect(result[0]?.content).toEqual([{ type: "text", text: expect.stringContaining("image was removed") }])
     expect(result[1]).toBe(text)
     expect(result[2]).not.toBe(messages[2])
     expect(result[2]?.content[0]).toMatchObject({ type: "text" })

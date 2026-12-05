@@ -1,4 +1,5 @@
 import { Session } from "@opencode/schema/session"
+import { Option, Schema } from "effect"
 import { onMount, createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useI18n } from "@opencode/ui/context/i18n"
@@ -43,8 +44,9 @@ export function MediaConversionSelect(props: {
 
     if (sessionID) {
       const raw = data.session.get(sessionID)?.metadata?.[Session.MediaConversionKey]
+      const decoded = Schema.decodeUnknownOption(Schema.Boolean)(raw)
 
-      return typeof raw === "boolean" ? raw : undefined
+      return Option.isSome(decoded) ? decoded.value : undefined
     }
 
     const directory = props.directory()

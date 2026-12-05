@@ -100,8 +100,11 @@ const environment = Layer.succeed(
   Environment.Service.of({
     id: Environment.localID,
     local: true,
+    available: true,
+    path,
     files,
     spawner: Environment.makeMemoryDriver().spawner,
+    spawnToFile: Environment.execSpawnToFile(Environment.makeMemoryDriver().spawner),
   }),
 )
 const seed = (file: string, content: string | Uint8Array = "x\n") =>
@@ -297,7 +300,7 @@ describe("ReadTool", () => {
         signature: expect.not.stringContaining("lineCount"),
       })
       expect(inCodeMode.codeModeCatalog?.tools[0]?.description).toBe(
-        "Read a file or directory: text, images, PDFs, documents, audio, and video. Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts.",
+        "Read a file or directory: text, images, PDFs, documents, audio, and video. Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts. Use `Bun.file` to read files without these limits.",
       )
       const demoted = yield* registry.snapshot(undefined, { tools: { direct: new Set(["read"]) } })
       expect(demoted.definitions.map((tool) => tool.name)).toEqual(["read", "execute"])
@@ -1121,7 +1124,13 @@ describe("ReadTool", () => {
         },
       ])
       expect(assertions).toMatchObject([{ sessionID, action: "read", resources: ["src"], save: ["*"] }])
-      expect(readPaths()).toEqual([AbsolutePath.make(path.join(process.cwd(), "src"))])
+      expect(readPaths().toSorted()).toEqual(
+        [
+          AbsolutePath.make(path.join(process.cwd(), "src")),
+          AbsolutePath.make(path.join(process.cwd(), "src", "AGENTS.md")),
+          AbsolutePath.make(path.join(process.cwd(), "src", "CLAUDE.md")),
+        ].toSorted(),
+      )
     }),
   )
 
@@ -1150,7 +1159,13 @@ describe("ReadTool", () => {
           text: "Read directory src, entries 1-1\nindex.ts\n[Output truncated. Continue reading with offset: 2]",
         },
       ])
-      expect(readPaths()).toEqual([AbsolutePath.make(path.join(process.cwd(), "src"))])
+      expect(readPaths().toSorted()).toEqual(
+        [
+          AbsolutePath.make(path.join(process.cwd(), "src")),
+          AbsolutePath.make(path.join(process.cwd(), "src", "AGENTS.md")),
+          AbsolutePath.make(path.join(process.cwd(), "src", "CLAUDE.md")),
+        ].toSorted(),
+      )
     }),
   )
 

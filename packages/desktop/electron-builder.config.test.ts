@@ -61,6 +61,7 @@ test.each(channels)("channel identity for $channel", ({ channel, appId, feed }) 
           provider: "generic",
           url: `https://opencode.ai/update/api/${feed}/desktop/opencode/`,
           channel: "latest",
+          useMultipleRangeRequest: false,
         },
   )
   expect(config.extraMetadata?.desktopName).toBe(`${appId}.desktop`)

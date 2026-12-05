@@ -1,4 +1,5 @@
 import { Session } from "@opencode/schema/session"
+import { Option, Schema } from "effect"
 import { useI18n } from "@opencode/ui/context/i18n"
 import { createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -29,6 +30,7 @@ export function consumeDraftApiKey(directory: string | undefined) {
 // *_API_KEY variable). Neither is ever stored: selecting one clears the override back to the
 // active connection.
 const DEFAULT_ID = "__default__"
+
 const ENV_ID = "__env__"
 
 /**
@@ -53,6 +55,7 @@ export function ApiKeyControl(props: {
 
   const options = createMemo(() => {
     const [active, ...rest] = connections()
+
     const accounts = (active?.type === "credential" ? [active, ...rest] : rest).filter(
       (connection) => connection.type === "credential",
     )
@@ -76,6 +79,7 @@ export function ApiKeyControl(props: {
     const active = connections()[0]
 
     if (active?.type === "credential") return active.id
+
     if (active?.type === "env") return ENV_ID
 
     return options()[0]?.id
@@ -86,8 +90,10 @@ export function ApiKeyControl(props: {
 
     if (sessionID) {
       const raw = data.session.get(sessionID)?.metadata?.[Session.CredentialKey]
+      const decoded = Schema.decodeUnknownOption(Schema.String)(raw)
+      const value = Option.isSome(decoded) ? decoded.value : undefined
 
-      return typeof raw === "string" && raw !== "" ? raw : undefined
+      return value === undefined || value === "" ? undefined : value
     }
 
     const directory = props.directory()

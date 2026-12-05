@@ -217,6 +217,14 @@ export function createNewSessionComposerAdapter(props: {
 
             if (effect.type === "session.create") {
               if (ended.signal.aborted) return
+
+              // The attempt ended first, so the prompt was never sent. The request may have reached the server
+              // before the client gave up on it, leaving an empty Session behind; removing one it never made is
+              // harmless.
+              const discard = () => {
+                if (ended.signal.aborted) void data.session.remove(effect.sessionID).catch(() => undefined)
+              }
+
               props.start.dispatch(
                 await data.session
                   .create({
@@ -232,7 +240,7 @@ export function createNewSessionComposerAdapter(props: {
                   .request.then(
                     async () => {
                       // The attempt ended first, so the prompt was never sent and the Session is still empty.
-                      if (ended.signal.aborted) void data.session.remove(effect.sessionID).catch(() => undefined)
+                      discard()
 
                       if (Object.keys(metadata).length > 0) {
                         try {
@@ -247,7 +255,11 @@ export function createNewSessionComposerAdapter(props: {
 
                       return { type: "session.created", attempt } as const
                     },
-                    (error) => ({ type: "session.failed", attempt, message: errorMessage(language, error) }) as const,
+                    (error) => {
+                      discard()
+
+                      return { type: "session.failed", attempt, message: errorMessage(language, error) } as const
+                    },
                   ),
               )
 
