@@ -119,14 +119,15 @@ const materializeAttachment = Effect.fn("SessionPrompt.materializeAttachment")(f
   const conversion = convert ? yield* MediaConversion.Service : undefined
   const resolved = input.uri.startsWith("data:")
     ? {
-        bytes: yield* decodeDataURL(input.uri, label),
+        ...(yield* decodeDataURL(input.uri, label)),
         source: input.source ?? { type: "inline" as const },
         start: undefined,
         end: undefined,
         name: undefined,
         mime: undefined,
+        declared: input.uri.slice(5, input.uri.indexOf(",")).split(";")[0].trim().toLowerCase(),
       }
-    : yield* readFileAttachment(input.uri, conversion)
+    : { ...(yield* readFileAttachment(input.uri, conversion)), base64: undefined }
   // Inline data URLs arrive as bytes with no path, so they need the same pre-size-gate conversion as file URIs.
   let inline: { bytes: Uint8Array; name: string; mime: string } | undefined
   if (input.uri.startsWith("data:") && conversion !== undefined) {
@@ -155,7 +156,13 @@ const materializeAttachment = Effect.fn("SessionPrompt.materializeAttachment")(f
     })
 
   // Office documents share a zip signature; the attachment's name disambiguates them after sniffing.
-  const mime = inline?.mime ?? resolved.mime ?? Mime.detectNamed(bytes, input.name ?? resolved.name)
+  const detected = inline?.mime ?? resolved.mime ?? Mime.detect(bytes)
+  const fileName = inline?.name ?? resolved.name ?? input.name
+  const mime =
+    inline?.mime ??
+    (detected === "application/octet-stream"
+      ? fallbackMime(resolved.declared, fileName ? FSUtil.mimeType(fileName) : undefined)
+      : detected)
   const content =
     mime === "text/plain" && resolved.start !== undefined
       ? Buffer.from(
@@ -166,7 +173,11 @@ const materializeAttachment = Effect.fn("SessionPrompt.materializeAttachment")(f
             .join("\n"),
         )
       : bytes
-  const normalized = yield* normalizeImageAttachment(input, Buffer.from(content).toString("base64"), mime)
+  const base64 =
+    content === bytes && bytes === resolved.bytes && resolved.base64 !== undefined
+      ? resolved.base64
+      : Buffer.from(content).toString("base64")
+  const normalized = yield* normalizeImageAttachment(input, base64, mime)
   return FileAttachment.create({
     data: normalized.data,
     mime: normalized.mime,
@@ -242,6 +253,7 @@ const readFileAttachment = Effect.fn("SessionPrompt.readFileAttachment")(functio
       end: undefined,
       name: path.basename(target),
       mime: "application/x-directory",
+      declared: undefined,
     }
   }
   if (info.type !== "File") return yield* new AttachmentError({ uri, message: `Attachment is not a file: ${uri}` })
@@ -267,6 +279,7 @@ const readFileAttachment = Effect.fn("SessionPrompt.readFileAttachment")(functio
         end: undefined,
         name: converted.name,
         mime: converted.mime,
+        declared: undefined,
       }
     }
   }
@@ -278,7 +291,15 @@ const readFileAttachment = Effect.fn("SessionPrompt.readFileAttachment")(functio
   const bytes = yield* fs
     .readFile(target)
     .pipe(Effect.mapError(() => new AttachmentError({ uri, message: `Unable to read attachment: ${uri}` })))
-  return { bytes, source: { type: "uri" as const, uri }, start, end, name, mime: undefined }
+  return {
+    bytes,
+    source: { type: "uri" as const, uri },
+    start,
+    end,
+    name,
+    mime: undefined,
+    declared: undefined,
+  }
 })
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -296,13 +317,28 @@ function decodeDataURL(uri: string, label: string) {
       const metadata = uri.slice(5, comma)
       const payload = uri.slice(comma + 1)
       if (!metadata.split(";").some((part) => part.toLowerCase() === "base64"))
-        return Buffer.from(decodeURIComponent(payload))
+        return { bytes: Buffer.from(decodeURIComponent(payload)), base64: undefined }
       const bytes = Buffer.from(payload, "base64")
       if (bytes.toString("base64") !== payload) throw new Error("Non-canonical base64")
-      return bytes
+      return { bytes, base64: payload }
     },
     catch: () => new AttachmentError({ uri: label, message: `Invalid attachment data URL: ${label}` }),
   })
+}
+
+// Unrecognized bytes take the client's declared type, then the file extension's. Sniffing already recognizes every image,
+// PDF and UTF-8 text the session can use, so those labels are not trusted on bytes it rejected.
+function fallbackMime(...candidates: Array<string | undefined>) {
+  return (
+    candidates.find(
+      (mime) =>
+        mime &&
+        mime !== "application/octet-stream" &&
+        !mime.startsWith("image/") &&
+        mime !== "application/pdf" &&
+        !Mime.isTextual(mime),
+    ) ?? "application/octet-stream"
+  )
 }
 
 function positiveInt(value: string | null) {

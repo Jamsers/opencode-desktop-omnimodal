@@ -152,7 +152,6 @@ export const read = Effect.fn("ReadTool.read")(function* (
         bytes: converted.bytes,
       }
     }
-
     if (first.info.size > MAX_MEDIA_INGEST_BYTES)
       return yield* new MediaIngestLimitError({ resource, maximumBytes: MAX_MEDIA_INGEST_BYTES })
     const whole = yield* readFile(files, input, resource)

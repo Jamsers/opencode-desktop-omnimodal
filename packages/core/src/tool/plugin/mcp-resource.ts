@@ -9,6 +9,7 @@ import { MediaConversion } from "../../media-convert.js"
 import { Mime } from "../../mime.js"
 import { Permission } from "../../permission.js"
 
+
 export const Plugin = {
   id: "opencode.tools.mcp-resources",
   effect: Effect.fn("McpResourceTools.Plugin")(function* (ctx: Context) {
@@ -44,8 +45,15 @@ export const Plugin = {
                 metadata: {},
                 ...Permission.invocation(context),
               })
-              if (input.server === undefined) return { output: yield* mcp.resourceCatalog() }
-              return { output: yield* mcp.resources({ server: input.server }) }
+              const catalog =
+                input.server === undefined ? yield* mcp.resourceCatalog() : yield* mcp.resources({ server: input.server })
+              // MCP App views (`ui://`) are UI for the client to render, not content for the model.
+              return {
+                output: {
+                  resources: catalog.resources.filter((resource) => !resource.uri.startsWith("ui://")),
+                  templates: catalog.templates.filter((template) => !template.uriTemplate.startsWith("ui://")),
+                },
+              }
             }).pipe(Effect.mapError((error) => new ToolFailure({ message: error.message, error }))),
         })
         editor.add({
@@ -79,7 +87,7 @@ export const Plugin = {
               const content = yield* Effect.forEach(resource.contents, (part) =>
                 Effect.gen(function* () {
                   if (part.type !== "blob" || part.mimeType === undefined || !Mime.isMedia(part.mimeType)) return []
-                  const mime = part.mimeType.split(";", 1)[0].trim().toLowerCase()
+                  const mime = Mime.essence(part.mimeType)
                   const name = mediaName(part.uri, mime)
                   if (conversion !== undefined) {
                     const converted = yield* conversion.convert({
@@ -96,11 +104,13 @@ export const Plugin = {
                         },
                       ]
                   }
-                  return [{ type: "file" as const, uri: `data:${part.mimeType};base64,${part.blob}`, mime: part.mimeType }]
+                  // Send the bare type: request lowering and capability checks match it exactly, so parameters would fail every turn.
+                  return [{ type: "file" as const, uri: `data:${mime};base64,${part.blob}`, mime }]
                 }),
               )
               return {
-                output: resource,
+                // A part's `_meta` is for MCP App hosts, such as a view's CSP, not for the model.
+                output: { ...resource, contents: resource.contents.map(({ _meta: _, ...part }) => part) },
                 content: content.flat(),
               }
             }).pipe(

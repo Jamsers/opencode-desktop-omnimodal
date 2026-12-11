@@ -238,9 +238,10 @@ const Group = HttpApiGroup.make("mock")
         shell: Schema.optional(Schema.NullOr(Schema.String)),
         mcp: Schema.optional(Schema.Struct({ server: Schema.String, enabled: Schema.Boolean })),
         agents: Schema.optional(
-          Schema.Struct({
-            title: Schema.optional(Schema.Struct({ model: Schema.optional(Schema.NullOr(Schema.String)) })),
-          }),
+          Schema.Record(
+            Schema.String,
+            Schema.Struct({ model: Schema.optional(Schema.NullOr(Schema.String)) }),
+          ),
         ),
       }),
       success: HttpApiSchema.NoContent,
