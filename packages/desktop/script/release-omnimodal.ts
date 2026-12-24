@@ -22,7 +22,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid version '${versio
 const tag = `omnimodal-v${version}`
 
 process.env.OPENCODE_VERSION = version
-await $`bun ./script/build-omnimodal.ts`.cwd(desktop)
+if (!process.argv.includes("--skip-build")) await $`bun ./script/build-omnimodal.ts`.cwd(desktop)
 
 const dist = path.join(desktop, "dist-omnimodal")
 const assets = ["opencode-desktop-omnimodal-win-x64.exe", "opencode-desktop-omnimodal-win-x64.tar.zst"].map((name) =>
@@ -122,13 +122,15 @@ async function releaseNotes() {
     .text()
     .then((out) => out.trim())
     .catch(() => "unknown")
-  const log = await $`git log --oneline --no-merges ${base ? `${base}..HEAD` : "-15"}`.text()
+  const full = await $`git log --oneline --no-merges ${base ? `${base}..HEAD` : "-15"}`.text()
+  const lines = full.trim().split("\n")
+  const log = [...lines.slice(0, 80), ...(lines.length > 80 ? [`…and ${lines.length - 80} more upstream commits`] : [])].join("\n")
   return `Personal OpenCode fork with omnimodal file ingestion: audio, video, and document attachments (OpenRouter \`file\` inputs) via drag-and-drop, paste, \`@\` mentions, and agent Reads. The media conversion, per-chat API key, and per-chat conversion overrides ride in the bundled CLI service.
 
 Built on upstream OpenCode ${upstream} (now the native Rune desktop). The \`local\` channel build has no auto-update feed: install the setup exe by hand, and uninstall any previous omnimodal build first.
 
 \`\`\`
-${log.trim()}
+${log}
 \`\`\`
 `
 }
