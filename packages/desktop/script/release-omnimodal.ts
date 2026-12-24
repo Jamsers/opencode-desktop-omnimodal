@@ -28,6 +28,18 @@ const dist = path.join(desktop, "dist-omnimodal")
 const assets = ["opencode-desktop-omnimodal-win-x64.exe", "opencode-desktop-omnimodal-win-x64.tar.zst"].map((name) =>
   path.join(dist, name),
 )
+
+// Legacy Electron (<=1.15) clients update through electron-updater's GitHub feed, which
+// reads latest.yml from the newest release; the Rune installer accepts electron-updater's
+// --updated flag, so point that manifest at the setup exe. Rune clients ignore it.
+const exe = assets[0]!
+const digest = Buffer.from(await crypto.subtle.digest("SHA-512", await Bun.file(exe).arrayBuffer())).toString("base64")
+const manifest = path.join(dist, "latest.yml")
+await Bun.write(
+  manifest,
+  `version: ${version}\nfiles:\n  - url: opencode-desktop-omnimodal-win-x64.exe\n    sha512: ${digest}\n    size: ${Bun.file(exe).size}\npath: opencode-desktop-omnimodal-win-x64.exe\nsha512: ${digest}\nreleaseDate: '${new Date().toISOString()}'\n`,
+)
+assets.push(manifest)
 for (const asset of assets) if (!(await Bun.file(asset).exists())) throw new Error(`Missing built asset ${asset}`)
 
 const token = await githubToken()
