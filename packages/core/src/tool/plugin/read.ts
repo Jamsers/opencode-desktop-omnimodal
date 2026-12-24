@@ -398,7 +398,7 @@ export const toModelContent = (
     return [
       {
         type: "text",
-        text: `Attached ${readLabel(output.mime)} ${path} in this result. Original file remains at ${path}.`,
+        text: `Attached ${readLabel(output.mime)} ${path} [${output.mime}] in this result. Original file remains at ${path}.`,
       },
       {
         type: "file",

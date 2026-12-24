@@ -8,7 +8,7 @@ import { Mcp } from "../../mcp/index.js"
 import { MediaConversion } from "../../media-convert.js"
 import { Mime } from "../../mime.js"
 import { Permission } from "../../permission.js"
-
+import { Skill } from "../../skill.js"
 
 export const Plugin = {
   id: "opencode.tools.mcp-resources",
@@ -16,6 +16,7 @@ export const Plugin = {
     const mcp = yield* Mcp.Service
     const permission = yield* Permission.Service
     const conversion = Option.getOrUndefined(yield* Effect.serviceOption(MediaConversion.Service))
+    const skills = yield* Skill.Service
 
     yield* ctx.tool
       .transform((editor) => {
@@ -72,6 +73,13 @@ export const Plugin = {
           output: Mcp.ResourceContent,
           execute: (input, context) =>
             Effect.gen(function* () {
+              // A skill's `skill://<id>/<file>` path isn't the server's resource URI, so point the model at `read`.
+              const address = Skill.parseAddress(input.uri)
+              const skill = address && (yield* skills.get(address.id))
+              if (skill && Skill.locate(skill)._tag === "virtual")
+                return yield* new ToolFailure({
+                  message: `${input.uri} is a file of skill ${skill.id}, not an MCP resource. Read it with the read tool at that exact path.`,
+                })
               yield* permission.assert({
                 action: "opencode_read_mcp_resource",
                 resources: [`${input.server}:${input.uri}`],
@@ -84,8 +92,10 @@ export const Plugin = {
                 return yield* new ToolFailure({
                   message: `MCP server "${input.server}" is not connected or does not expose resources`,
                 })
-              const content = yield* Effect.forEach(resource.contents, (part) =>
+              const convertedContent = yield* Effect.forEach(resource.contents, (part) =>
                 Effect.gen(function* () {
+                  if (part.type === "text")
+                    return [{ type: "text" as const, text: `[Resource ${part.uri}]\n${part.text}` }]
                   if (part.type !== "blob" || part.mimeType === undefined || !Mime.isMedia(part.mimeType)) return []
                   const mime = Mime.essence(part.mimeType)
                   const name = mediaName(part.uri, mime)
@@ -97,6 +107,7 @@ export const Plugin = {
                     })
                     if (converted?.converted && converted.bytes)
                       return [
+                        { type: "text" as const, text: `[Resource ${part.uri} (${converted.mime})]` },
                         {
                           type: "file" as const,
                           uri: `data:${converted.mime};base64,${Buffer.from(converted.bytes).toString("base64")}`,
@@ -105,13 +116,19 @@ export const Plugin = {
                       ]
                   }
                   // Send the bare type: request lowering and capability checks match it exactly, so parameters would fail every turn.
-                  return [{ type: "file" as const, uri: `data:${mime};base64,${part.blob}`, mime }]
+                  return [
+                    { type: "text" as const, text: `[Resource ${part.uri} (${mime})]` },
+                    { type: "file" as const, uri: `data:${mime};base64,${part.blob}`, mime },
+                  ]
                 }),
               )
+              const content = convertedContent.flat()
               return {
                 // A part's `_meta` is for MCP App hosts, such as a view's CSP, not for the model.
                 output: { ...resource, contents: resource.contents.map(({ _meta: _, ...part }) => part) },
-                content: content.flat(),
+                // Without media the model reads the stringified output; with it, it reads only `content`, so the text
+                // parts have to come along.
+                content: content.some((part) => part.type === "file") ? content : [],
               }
             }).pipe(
               Effect.mapError((error) =>

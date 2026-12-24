@@ -244,6 +244,9 @@ describe("ReadTool", () => {
       const direct = yield* toolDefinitions(registry)
       expect(direct.map((tool) => tool.name)).toEqual(["read", "execute"])
       expect(direct[0]?.description).toContain("Each text line is prefixed by its 1-based line number")
+      expect(direct[0]?.inputSchema.properties).toMatchObject({
+        limit: { type: "integer", exclusiveMinimum: 0 },
+      })
       expect(
         (yield* toolDefinitions(registry, [{ action: "read", resource: "*", effect: "deny" }])).map(
           (tool) => tool.name,
@@ -295,12 +298,11 @@ describe("ReadTool", () => {
       const registry = yield* Tool.Service
       const inCodeMode = yield* registry.snapshot()
       expect(inCodeMode.definitions.map((tool) => tool.name)).toEqual(["execute"])
-      expect(inCodeMode.codeModeCatalog?.tools[0]).toMatchObject({
-        type: "tool",
-        name: "read",
-        pinned: true,
-        signature: expect.not.stringContaining("lineCount"),
-      })
+      const readCatalog = inCodeMode.codeModeCatalog?.tools[0]
+      expect(readCatalog).toMatchObject({ type: "tool", name: "read", pinned: true })
+      if (readCatalog?.type !== "tool") return
+      expect(readCatalog.signature).not.toContain("lineCount")
+      expect(readCatalog.signature).toContain("@integer @exclusiveMinimum 0")
       expect(inCodeMode.codeModeCatalog?.tools[0]?.description).toBe(
         "Read a file or directory: text, images, PDFs, documents, audio, and video. Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts. Use `Bun.file` to read files without these limits.",
       )
@@ -320,7 +322,10 @@ describe("ReadTool", () => {
       })
       expect(result).toMatchObject({
         status: "error",
-        error: { message: "Limit must be a positive integer" },
+        error: {
+          message:
+            'Invalid arguments for tool "read":\n- limit: Expected a value greater than 0\n\nArguments provided:\n{\n  "path": "README.md",\n  "limit": 0\n}\n\nUpdate the arguments and call the tool again.',
+        },
       })
       expect(assertions).toEqual([])
       expect(readPaths()).toEqual([])
@@ -372,7 +377,7 @@ describe("ReadTool", () => {
         name: "pixel.png",
       })
       expect(execution.content).toEqual([
-        { type: "text", text: "Attached Image pixel.png in this result. Original file remains at pixel.png." },
+        { type: "text", text: "Attached Image pixel.png [image/png] in this result. Original file remains at pixel.png." },
         { type: "file", uri: `data:image/png;base64,${png}`, mime: "image/png", name: "pixel.png" },
       ])
       expect(readPaths()).toEqual([AbsolutePath.make(path.join(process.cwd(), "pixel.png"))])
@@ -386,7 +391,7 @@ describe("ReadTool", () => {
       if (settled.status !== "completed") return
       expect(settled.metadata).toEqual({ truncated: false })
       expect(settled.content).toMatchObject([
-        { type: "text", text: "Attached Image pixel.png in this result. Original file remains at pixel.png." },
+        { type: "text", text: "Attached Image pixel.png [image/png] in this result. Original file remains at pixel.png." },
         { type: "file", mime: "image/png", uri: `data:image/png;base64,${png}` },
       ])
     }),
@@ -418,7 +423,7 @@ describe("ReadTool", () => {
         mime: "image/png",
       })
       expect(settled.content).toEqual([
-        { type: "text", text: "Attached Image large.png in this result. Original file remains at large.png." },
+        { type: "text", text: "Attached Image large.png [image/png] in this result. Original file remains at large.png." },
         { type: "file", uri: `data:image/png;base64,${png}`, mime: "image/png", name: "large.png" },
       ])
     }),
@@ -457,7 +462,7 @@ describe("ReadTool", () => {
       ).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Attached Image truncated.png in this result. Original file remains at truncated.png." },
+          { type: "text", text: "Attached Image truncated.png [image/png] in this result. Original file remains at truncated.png." },
           { type: "text", text: "[1 image omitted: could not be decoded.]" },
         ],
       })
@@ -484,7 +489,7 @@ describe("ReadTool", () => {
       ).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Attached Image wide.png in this result. Original file remains at wide.png." },
+          { type: "text", text: "Attached Image wide.png [image/png] in this result. Original file remains at wide.png." },
           { type: "text", text: "[1 image omitted: could not be resized below the image size limit.]" },
         ],
       })
@@ -644,7 +649,7 @@ describe("ReadTool", () => {
       ).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Attached Image pixel.png in this result. Original file remains at pixel.png." },
+          { type: "text", text: "Attached Image pixel.png [image/png] in this result. Original file remains at pixel.png." },
           { type: "text", text: "[1 image omitted: could not be resized below the image size limit.]" },
         ],
       })
@@ -665,7 +670,13 @@ describe("ReadTool", () => {
         }),
       ).toMatchObject({
         status: "completed",
-        content: [{ type: "text" }, { type: "file", mime: "image/png", name: "pixel.bin" }],
+        content: [
+          {
+            type: "text",
+            text: "Attached Image pixel.bin [image/png] in this result. Original file remains at pixel.bin.",
+          },
+          { type: "file", mime: "image/png", name: "pixel.bin" },
+        ],
       })
     }),
   )
@@ -691,7 +702,7 @@ describe("ReadTool", () => {
           name: "document.pdf",
         },
         content: [
-          { type: "text", text: "Attached PDF document.pdf in this result. Original file remains at document.pdf." },
+          { type: "text", text: "Attached PDF document.pdf [application/pdf] in this result. Original file remains at document.pdf." },
           { type: "file", uri: `data:application/pdf;base64,${pdf}`, mime: "application/pdf", name: "document.pdf" },
         ],
       })
@@ -716,7 +727,7 @@ describe("ReadTool", () => {
       expect(result).toMatchObject({
         status: "completed",
         content: [
-          { type: "text", text: "Attached Audio clip.m4a in this result. Original file remains at clip.m4a." },
+          { type: "text", text: "Attached Audio clip.m4a [audio/mp4] in this result. Original file remains at clip.m4a." },
           file,
         ],
       })
@@ -740,7 +751,7 @@ describe("ReadTool", () => {
       expect(sent(["text", "image", "pdf"])).toMatchObject({
         result: {
           value: [
-            { type: "text", text: "Attached Audio clip.m4a in this result. Original file remains at clip.m4a." },
+            { type: "text", text: "Attached Audio clip.m4a [audio/mp4] in this result. Original file remains at clip.m4a." },
             {
               type: "text",
               text: 'ERROR: Cannot read "clip.m4a" (this model does not support audio input). Inform the user.',
@@ -758,7 +769,7 @@ describe("ReadTool", () => {
           {
             name: "pixel.png",
             mime: "image/png",
-            text: "Attached Image pixel.png in this result. Original file remains at pixel.png.",
+            text: "Attached Image pixel.png [image/png] in this result. Original file remains at pixel.png.",
             bytes: Buffer.from(
               "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
               "base64",
@@ -767,7 +778,7 @@ describe("ReadTool", () => {
           {
             name: "document.pdf",
             mime: "application/pdf",
-            text: "Attached PDF document.pdf in this result. Original file remains at document.pdf.",
+            text: "Attached PDF document.pdf [application/pdf] in this result. Original file remains at document.pdf.",
             bytes: Buffer.from("%PDF-1.7\ncontent"),
           },
         ]
@@ -1435,7 +1446,7 @@ describe("ReadTool", () => {
             content: [
               {
                 type: "text",
-                text: "Attached PDF skill://guide/references/guide.pdf in this result. Original file remains at skill://guide/references/guide.pdf.",
+                text: "Attached PDF skill://guide/references/guide.pdf [application/pdf] in this result. Original file remains at skill://guide/references/guide.pdf.",
               },
               {
                 type: "file",
