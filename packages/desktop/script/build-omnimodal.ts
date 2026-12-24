@@ -1,99 +1,97 @@
 #!/usr/bin/env bun
 
-// Builds the omnimodal fork as its own product: the CLI is a normal OpenCode build (it shares the
-// user's background service and data with official installs), while the desktop shell carries the
-// fork's identity so its installers co-install beside official OpenCode.
+// Builds the omnimodal fork as its own product on top of upstream's Rune desktop
+// (packages/desktop is a Rust workspace since v2.6): the CLI is a normal OpenCode build
+// (it shares the user's background service and data with official installs), while the
+// desktop carries the fork's title, bundle id and URL scheme so its installer co-installs
+// beside official OpenCode.
 //
-//   bun ./script/build-omnimodal.ts                 # unpacked app for the host platform
-//   bun ./script/build-omnimodal.ts --installer     # installers for the host platform
-//   bun ./script/build-omnimodal.ts --installer --target=linux-x64
+//   bun ./script/build-omnimodal.ts            # win-x64 installer + update archive
 //
-// Targets: win-x64, linux-x64, mac-arm64. electron-builder's packaging tools are host-native
-// (mac-arm64 needs macOS; linux-x64 needs macOS or Linux for mksquashfs and fpm), so from Windows
-// only win-x64 can build. release-omnimodal.ts builds what each host supports and attaches every
-// platform's installers to one GitHub release across machines.
+// OPENCODE_VERSION sets the fork's product version (default 1.0.0); it never follows
+// upstream's 2.x numbering. Windows x64 only: cargo and the installer packaging are
+// host-native, and win-x64 is the fork's only published desktop target.
 //
-// OPENCODE_VERSION sets the fork's product version (default 1.0.0) and is baked into both the CLI
-// and the packaged app. Each step picks its binary through OPENCODE_TARGET: the CLI build names an
-// exact build target (its dist directory drops the `opencode-` prefix), while the desktop build
-// names a CLI_BINARIES short ID whose package points at that same directory.
+// The Rune build channel is `local`: release builds on a named channel (stable/dev)
+// check the official opencode.ai update feed, which would overwrite the fork with an
+// official build. `local` fails closed (no desktop/engine downloads), so fork releases
+// publish as plain GitHub assets and are installed by hand.
 
 import { $ } from "bun"
 import path from "node:path"
 
-export type Target = {
-  cli: string
-  desktop: string
-  builder: string
-  hosts: string[]
+const desktop = path.resolve(import.meta.dirname, "..")
+const root = path.resolve(desktop, "../..")
+const out = path.join(desktop, "dist-omnimodal")
+
+if (process.platform !== "win32") throw new Error("The omnimodal Rune build is win-x64 only (run it on Windows)")
+
+const version = Bun.env.OPENCODE_VERSION ?? "1.0.0"
+
+// Files the build stamps or rebrands in place; restored afterwards so the tree stays
+// clean. The crate version stamp makes `opencode-desktop --version` report the fork
+// version; the icon swaps give the shipped exe and toast the fork's blue-O art.
+const stamped = [
+  path.join(desktop, "apps/desktop/Cargo.toml"),
+  path.join(desktop, "Cargo.lock"),
+  path.join(desktop, "apps/desktop/assets/icon-dev/icon.ico"),
+  path.join(desktop, "apps/desktop/assets/icon-dev/art-512.png"),
+]
+const iconSource = path.join(desktop, "icons/omnimodal")
+const backups = new Map<string, Uint8Array>()
+for (const file of stamped) backups.set(file, await Bun.file(file).bytes())
+try {
+  await build()
+} finally {
+  for (const [file, bytes] of backups) await Bun.write(file, bytes)
 }
 
-export const TARGETS = {
-  "win-x64": {
-    cli: "windows-x64-baseline",
-    desktop: "windows-x64",
-    builder: "--win",
-    hosts: ["win32", "linux", "darwin"],
-  },
-  "linux-x64": {
-    cli: "linux-x64-baseline",
-    desktop: "linux-x64",
-    builder: "--linux",
-    hosts: ["linux", "darwin"],
-  },
-  "mac-arm64": {
-    cli: "darwin-arm64",
-    desktop: "darwin-arm64",
-    builder: "--mac",
-    hosts: ["darwin"],
-  },
-} as const satisfies Record<string, Target>
-
-export function hostTargets() {
-  return Object.entries(TARGETS)
-    .filter(([, target]) => target.hosts.includes(process.platform))
-    .map(([name]) => name)
-}
-
-if (import.meta.main) {
-  const version = Bun.env.OPENCODE_VERSION ?? "1.0.0"
-  const installer = process.argv.includes("--installer")
-  const name = process.argv.find((arg) => arg.startsWith("--target="))?.slice("--target=".length) ?? defaultHostTarget()
-
-  if (!(name in TARGETS))
-    throw new Error(`Unknown target '${name}'; expected one of ${Object.keys(TARGETS).join(", ")}`)
-
-  // SAFETY: TARGETS is asserted to be a Record<string, Target> above, so only its known targets can name it.
-  const target = TARGETS[name as keyof typeof TARGETS]
-
-  if (!target.hosts.includes(process.platform))
-    throw new Error(
-      `Target ${name} cannot build on ${process.platform}; electron-builder's packaging tools are host-native. Build it on: ${target.hosts.join(", ")}`,
-    )
-
-  const desktop = path.resolve(import.meta.dirname, "..")
-  const root = path.resolve(desktop, "../..")
-
+async function build() {
   process.env.OPENCODE_VERSION = version
-
   process.env.OPENCODE_CHANNEL = "latest"
-  process.env.OPENCODE_TARGET = target.cli
-  await $`bun run build`.cwd(path.join(root, "packages/cli"))
+  process.env.OPENCODE_TARGET = "windows-x64-baseline"
+  await $`bun run script/build.ts --skip-web-ui`.cwd(path.join(root, "packages/cli"))
 
-  process.env.OPENCODE_CHANNEL = "omnimodal"
-  process.env.OPENCODE_TARGET = target.desktop
-  await $`bun run build`.cwd(desktop)
-  await $`bunx electron-builder ${target.builder} ${installer ? [] : ["--dir"]} --config electron-builder.config.ts`.cwd(
+  const cli = (
+    await Array.fromAsync(new Bun.Glob("cli-windows-x64*/bin/opencode.exe").scan({ cwd: path.join(root, "packages/cli/dist") }))
+  )[0]
+  if (!cli) throw new Error("CLI build produced no windows-x64 binary under packages/cli/dist")
+
+  await Bun.write(stamped[2]!, await Bun.file(path.join(iconSource, "icon.ico")).bytes())
+  await Bun.write(stamped[3]!, await Bun.file(path.join(iconSource, "icon.png")).bytes())
+
+  Object.assign(process.env, {
+    OPENCODE_RUNE_VERSION: version,
+    OPENCODE_RUNE_BUILD_CHANNEL: "local",
+    OPENCODE_RUNE_WINDOW_TITLE: "OpenCode Omnimodal",
+    OPENCODE_RUNE_BUNDLE_ID: "ai.opencode.desktop.omnimodal",
+    OPENCODE_RUNE_URL_SCHEME: "opencode-omnimodal",
+    OPENCODE_RUNE_BUNDLE_CLI: "0",
+    CARGO_INCREMENTAL: "0",
+  })
+
+  await $`bash apps/desktop/scripts/set-crate-version.sh ${desktop} ${version}`.cwd(desktop)
+
+  const stageOut = path.join(out, "stage-out")
+  await $`pwsh -NoProfile -File apps/installer/scripts/package.ps1 -Out ${stageOut} -Profile release-thin -Arch x64 -StageOnly -NoPgo`.cwd(
+    desktop,
+  )
+  const stage = path.join(stageOut, "stage")
+  await Bun.write(path.join(stage, "opencode-cli.exe"), Bun.file(path.join(root, "packages/cli/dist", cli)))
+  await Bun.write(path.join(stage, "opencode-cli.version"), `${version}\n`)
+
+  const entries = (await Array.fromAsync(new Bun.Glob("*").scan({ cwd: stage }))).sort()
+  const tar = path.join(out, "payload.tar.zst")
+  await $`${"C:/Windows/System32/tar.exe"} --format paxr --zstd --options zstd:compression-level=3,zstd:threads=0 -cf ${tar} -C ${stage} -- ${entries}`
+
+  await $`pwsh -NoProfile -File apps/installer/scripts/package.ps1 -Out ${out} -Profile release-thin -Arch x64 -Payload ${tar}`.cwd(
     desktop,
   )
 
-  console.log(`\nOpenCode Omnimodal ${version} (${name}) built in ${path.join(desktop, "dist")}`)
-}
+  const setup = path.join(out, `OpenCode-Rune-${version}-windows-x64-setup.exe`)
+  if (!(await Bun.file(setup).exists())) throw new Error(`Installer packaging produced no setup exe at ${setup}`)
+  await Bun.write(path.join(out, "opencode-desktop-omnimodal-win-x64.exe"), Bun.file(setup))
+  await Bun.write(path.join(out, "opencode-desktop-omnimodal-win-x64.tar.zst"), Bun.file(tar))
 
-function defaultHostTarget() {
-  if (process.platform === "darwin") return "mac-arm64"
-
-  if (process.platform === "linux") return "linux-x64"
-
-  return "win-x64"
+  console.log(`\nOpenCode Omnimodal ${version} (win-x64) built in ${out}`)
 }
