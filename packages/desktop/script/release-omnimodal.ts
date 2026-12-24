@@ -14,10 +14,11 @@ import path from "node:path"
 
 const desktop = path.resolve(import.meta.dirname, "..")
 const REPO = Bun.env.GH_REPO ?? "Jamsers/opencode-desktop-omnimodal"
-const explicit = process.argv.find((arg) => !arg.startsWith("--"))
+const explicit = process.argv.slice(2).find((arg) => !arg.startsWith("--"))
 const bump = process.argv.find((arg) => arg.startsWith("--bump="))?.slice("--bump=".length)
 const version = explicit ?? (bump ? await bumpedVersion(bump) : undefined)
 if (!version) throw new Error("Pass a version (1.0.2) or --bump=patch|minor|major")
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid version '${version}'; expected x.y.z`)
 const tag = `omnimodal-v${version}`
 
 process.env.OPENCODE_VERSION = version
