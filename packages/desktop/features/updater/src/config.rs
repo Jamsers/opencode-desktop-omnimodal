@@ -8,7 +8,13 @@ use rune_update::config::{
     DEFAULT_CHECK_INTERVAL, DEFAULT_INITIAL_DELAY, DEFAULT_MANIFEST_TIMEOUT,
     UpdaterConfig as RuneUpdaterConfig,
 };
-const DEFAULT_SERVICE_URL: &str = "https://opencode.ai/update";
+// FORK (omnimodal): a compile-time service URL lets fork builds point the updater at the
+// fork's own static manifest feed instead of the official opencode.ai feed. Plain upstream
+// builds (env unset) keep the official feed.
+const DEFAULT_SERVICE_URL: &str = match option_env!("OPENCODE_RUNE_UPDATE_SERVICE_URL") {
+    Some(url) => url,
+    None => "https://opencode.ai/update",
+};
 use rune_update::feed::{AnomalyFeed, AnomalyProtocol, Feed, allowed_update_url, is_loopback_http};
 use rune_update::hooks::{ExternalOpen, ProfileLease, UpdateHooks};
 use rune_update::model::BuildChannel;
@@ -318,7 +324,11 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
     let windows_publisher = {
         #[cfg(windows)]
         {
-            if loopback_debug {
+            // FORK (omnimodal): fork builds are unsigned, so Authenticode publisher
+            // verification would reject every fork update (and disables the updater
+            // entirely on the `local` channel). Fork feeds are HTTPS + SHA-256 manifest
+            // verified instead; only builds that set a fork service URL relax this.
+            if loopback_debug || option_env!("OPENCODE_RUNE_UPDATE_SERVICE_URL").is_some() {
                 WindowsPublisherPolicy::Disabled
             } else {
                 WindowsPublisherPolicy::AnyOf(

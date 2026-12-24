@@ -14,8 +14,9 @@
 //
 // The Rune build channel is `local`: release builds on a named channel (stable/dev)
 // check the official opencode.ai update feed, which would overwrite the fork with an
-// official build. `local` fails closed (no desktop/engine downloads), so fork releases
-// publish as plain GitHub assets and are installed by hand.
+// official build. The updater instead polls the fork's own static manifest feed
+// (OPENCODE_RUNE_UPDATE_SERVICE_URL, published by release-omnimodal.ts to the gh-pages
+// branch). Sidecar engines (browser/office) stay fail-closed on `local`.
 
 import { $ } from "bun"
 import path from "node:path"
@@ -67,6 +68,11 @@ async function build() {
     OPENCODE_RUNE_BUNDLE_ID: "ai.opencode.desktop.omnimodal",
     OPENCODE_RUNE_URL_SCHEME: "opencode-omnimodal",
     OPENCODE_RUNE_BUNDLE_CLI: "0",
+    // Fork update feed (static ReleaseV1 manifest on the gh-pages branch; see
+    // release-omnimodal.ts). Non-unified on purpose: the path does not end in
+    // /update or /api, so the updater speaks ReleaseV1 (static JSON), not the
+    // official UnifiedApi.
+    OPENCODE_RUNE_UPDATE_SERVICE_URL: "https://raw.githubusercontent.com/Jamsers/opencode-desktop-omnimodal/gh-pages/releases",
     CARGO_INCREMENTAL: "0",
   })
 

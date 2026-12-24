@@ -2,9 +2,9 @@
 
 // Releases the omnimodal fork: builds the Rune desktop (script/build-omnimodal.ts) and
 // publishes the setup exe and update archive to a GitHub release tagged
-// omnimodal-v<version> on this repository. Fork versions stay on the 1.x line and never
-// reuse upstream's 2.x numbers. The Rune `local` channel build has no auto-update feed,
-// so releases are plain assets installed by hand.
+// omnimodal-v<version> on this repository, plus the static update manifest the Rune
+// updater polls (gh-pages branch). Fork versions stay on the 1.x line and never reuse
+// upstream's 2.x numbers.
 //
 //   bun ./script/release-omnimodal.ts 1.16.0
 //   bun ./script/release-omnimodal.ts --bump=patch
@@ -54,8 +54,56 @@ const releaseId = existing.ok
   : await createRelease(token)
 
 for (const asset of assets) await uploadAsset(token, releaseId, asset)
+await publishFeedManifest()
 
 console.log(`\nReleased ${tag}: https://github.com/${REPO}/releases/tag/${tag}`)
+
+// Publishes the Rune ReleaseV1 manifest the fork builds poll for updates:
+// {service}/opencode/desktop-rune/dev.json on the gh-pages branch (raw.githubusercontent
+// serves it). Targets are absolute GitHub release asset URLs; the tar.zst payload is
+// installed in place by rune-update after SHA-256 verification against this manifest.
+async function publishFeedManifest() {
+  const tarName = "opencode-desktop-omnimodal-win-x64.tar.zst"
+  const tar = path.join(dist, tarName)
+  const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", await Bun.file(tar).arrayBuffer())).toString("hex")
+  const target = {
+    url: `https://github.com/${REPO}/releases/download/${tag}/${tarName}`,
+    size: Bun.file(tar).size,
+    sha256,
+  }
+  const manifest = {
+    schema: 1,
+    app: "opencode",
+    artifact: "desktop-rune",
+    channel: "dev",
+    sequence: Math.floor(Date.now() / 1000),
+    release: {
+      version,
+      rollout_percent: 100,
+      required: false,
+      targets: { "windows-x64-zst": target, "windows-x64": target },
+    },
+  }
+  const relative = "releases/opencode/desktop-rune/dev.json"
+  const scratch = path.join(dist, "feed-worktree")
+  const exists = await $`git rev-parse --verify gh-pages`.quiet().nothrow().exitCode === 0
+  await $`git worktree remove --force ${scratch}`.quiet().nothrow()
+  if (exists) await $`git worktree add ${scratch} gh-pages`.quiet()
+  else await $`git worktree add --orphan -b gh-pages ${scratch}`.quiet()
+  try {
+    const file = path.join(scratch, relative)
+    await Bun.write(file, `${JSON.stringify(manifest, null, 2)}\n`)
+    await $`git -C ${scratch} add ${relative}`.quiet()
+    const dirty = await $`git -C ${scratch} status --porcelain`.text().then((out) => out.trim() !== "")
+    if (dirty) {
+      await $`git -C ${scratch} commit -m ${`feed manifest for ${tag}`}`.quiet()
+      await $`git -C ${scratch} push origin gh-pages`.quiet()
+      console.log(`feed: ${relative} on gh-pages`)
+    }
+  } finally {
+    await $`git worktree remove --force ${scratch}`.quiet().nothrow()
+  }
+}
 
 async function createRelease(token: string) {
   const head = await $`git rev-parse HEAD`.text().then((out) => out.trim())
@@ -81,6 +129,22 @@ async function createRelease(token: string) {
 async function uploadAsset(token: string, releaseId: number, file: string) {
   const name = path.basename(file)
   console.log(`upload: ${name}`)
+  // Re-runs replace same-named assets (respins of the same version).
+  const existing = await fetch(`https://api.github.com/repos/${REPO}/releases/${releaseId}/assets`, {
+    headers: headers(token),
+  })
+  if (existing.ok) {
+    // SAFETY: the 200 response body is GitHub's asset list; only id/name are read.
+    const list = (await existing.json()) as Array<{ id: number; name: string }>
+    for (const asset of list) {
+      if (asset.name !== name) continue
+      const deleted = await fetch(`https://api.github.com/repos/${REPO}/releases/assets/${asset.id}`, {
+        method: "DELETE",
+        headers: headers(token),
+      })
+      if (!deleted.ok) throw new Error(`Failed to delete stale asset ${name}: ${deleted.status}`)
+    }
+  }
   const response = await fetch(
     `https://uploads.github.com/repos/${REPO}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`,
     {
@@ -139,7 +203,7 @@ async function releaseNotes() {
   const log = [...lines.slice(0, 80), ...(lines.length > 80 ? [`…and ${lines.length - 80} more upstream commits`] : [])].join("\n")
   return `Personal OpenCode fork with omnimodal file ingestion: audio, video, and document attachments (OpenRouter \`file\` inputs) via drag-and-drop, paste, \`@\` mentions, and agent Reads. The media conversion, per-chat API key, and per-chat conversion overrides ride in the bundled CLI service.
 
-Built on upstream OpenCode ${upstream} (now the native Rune desktop). The \`local\` channel build has no auto-update feed: install the setup exe by hand, and uninstall any previous omnimodal build first.
+Built on upstream OpenCode ${upstream} (now the native Rune desktop). Updates come from this repository's releases (no official feed); the legacy Electron build installed side-by-side is no longer updated in place — uninstall it after migrating if you no longer need it.
 
 \`\`\`
 ${log}
