@@ -279,8 +279,10 @@ fn items_inner(
     let has_mic = crate::dictation::toolbar(s, p).is_some();
     let dictating = crate::dictation::is_active(s) || crate::dictation::has_error(s);
     let shell_w = shell_exit_w(s);
-    let fold_with = |effort_w: Option<f32>| {
-        folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, effort_w, has_mic, dictating)
+    // FORK (omnimodal): reserve room for the key + media conversion chips.
+    let fork_w = if crate::omnimodal::has_chips(s) { 60.0 } else { 0.0 };
+    let fold_with = move |effort_w: Option<f32>| {
+        folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, effort_w, has_mic, dictating, fork_w)
     };
     let fold = fold_with(m.effort_w.filter(|_| !m.default_effort));
     let effort_shows =
@@ -293,8 +295,15 @@ fn items_inner(
     let hidden = |el: El| crate::add_menu::shell_hidden(s, el);
     let mut out = vec![crate::add_menu::trigger(s, p)];
     out.extend(agent.map(hidden));
+    // FORK (omnimodal): credential pin chip leads the model controls.
+    if let Some(chip) = crate::omnimodal::key_chip(s, p) {
+        out.push(hidden(chip));
+    }
     if meta.presets {
         out.push(hidden(opencode_pickers::presets::view::trigger(s, p, fold.chevrons).shrink().min_w(0.0)));
+        if let Some(chip) = crate::omnimodal::media_chip(s, p) {
+            out.push(hidden(chip));
+        }
     } else {
         out.push(hidden(
             opencode_pickers::view::model_trigger(
@@ -311,6 +320,10 @@ fn items_inner(
         ));
         if effort_shows {
             out.push(hidden(opencode_pickers::view::effort_trigger(s, p, &model.variant, fold.chevrons)));
+        }
+        // FORK (omnimodal): media conversion chip sits between variant and speed.
+        if let Some(chip) = crate::omnimodal::media_chip(s, p) {
+            out.push(hidden(chip));
         }
         if let Some(sp) = opencode_pickers::view::speed_trigger(s, p, fold.chevrons) {
             out.push(hidden(sp));
@@ -360,7 +373,8 @@ fn fold_for_mic(s: &App, scope: &str, dictating: bool, meta: &ToolbarModelMeta) 
     let m = meta.measured(s);
     let shell_w = shell_exit_w(s);
     let eff = m.effort_w.filter(|_| !m.default_effort);
-    folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, eff, true, dictating)
+    let fork_w = if crate::omnimodal::has_chips(s) { 60.0 } else { 0.0 };
+    folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, eff, true, dictating, fork_w)
 }
 
 fn shell_exit_w(s: &App) -> Option<f32> {
@@ -383,6 +397,7 @@ fn folds(
     effort_w: Option<f32>,
     mic: bool,
     dictating: bool,
+    fork_w: f32,
 ) -> narrow::Toolbar {
     let model_w = model_w.map(|w| w + badge_w);
     // A ghost button: 11 in, then the chevron 4 after the label and 7 from the end, or 11.
@@ -411,6 +426,9 @@ fn folds(
         push(if t.model_whole { whole } else { whole.min(narrow::MODEL_FLOOR) });
         if let Some(w) = effort_w.filter(|_| t.effort) {
             push(chip(w, picker_chev));
+        }
+        if fork_w > 0.0 {
+            push(fork_w);
         }
         sum + 2.0 * (count - 1) as f32
     };

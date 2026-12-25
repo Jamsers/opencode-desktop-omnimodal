@@ -295,6 +295,8 @@ impl App {
     fn apply_event_shared(&mut self, ty: &str, data: &Value) -> Done {
         let sid = data["sessionID"].as_str().unwrap_or("");
         let now = *self.now_ms;
+        // FORK (omnimodal): mirror session metadata for the composer chips.
+        crate::omnimodal::on_event(self, ty, sid, data);
         if matches!(
             ty,
             "session.text.delta"

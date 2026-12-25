@@ -101,6 +101,12 @@ impl McpHost for App {
             s.start_mcp_settled(dir, attempt, ok, tx);
         });
     }
+
+    // FORK (omnimodal): persist settled MCP toggles to the global config so they
+    // survive restarts (server-side no-op for servers not defined there).
+    fn on_toggle_persist(&mut self, server: &ServerKey, _dir: &str, name: &str, enabled: bool, _tx: &mut Tx) {
+        crate::omnimodal::persist_mcp(self, server, name, enabled);
+    }
 }
 
 /// The server MCP operations currently work against, without referencing `McpHost`.

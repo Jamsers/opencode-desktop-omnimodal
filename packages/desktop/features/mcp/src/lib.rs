@@ -186,6 +186,10 @@ pub trait McpHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback + open
         let _ = server;
         self.on_toggle_settled(dir, attempt, ok, tx);
     }
+    /// FORK (omnimodal): a toggle settled successfully with this resulting enabled
+    /// state; hosts may persist it (the fork writes the global config `disabled`
+    /// flag). Default no-op.
+    fn on_toggle_persist(&mut self, _server: &ServerKey, _dir: &str, _name: &str, _enabled: bool, _tx: &mut Tx) {}
 }
 
 /// The MCP servers and their machine (Desktop's `McpState`, `mcp-machine.ts`): the toggles in
@@ -640,6 +644,15 @@ fn apply_settled(host: &mut dyn McpHost, toggle: &Toggle, outcome: ToggleOutcome
     apply_effects(host, effects, tx);
     if live {
         host.on_toggle_settled_on(&toggle.server, &toggle.dir, toggle.attempt, ok, tx);
+        // FORK (omnimodal): persist the settled enabled state (see the trait default).
+        if ok
+            && let Some(enabled) = list
+                .as_ref()
+                .and_then(|l| l.iter().find(|x| x.name == toggle.name))
+                .map(|x| !matches!(x.status, McpStatus::Disabled))
+        {
+            host.on_toggle_persist(&toggle.server, &toggle.dir, &toggle.name, enabled, tx);
+        }
     }
     match list {
         Some(list) => apply_listed(host, &toggle.server, &toggle.dir, list, tx),

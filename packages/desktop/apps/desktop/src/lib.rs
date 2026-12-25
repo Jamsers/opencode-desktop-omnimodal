@@ -244,6 +244,7 @@ mod stdio;
 mod app;
 mod dialogs;
 mod exports;
+mod omnimodal;
 mod kernel;
 mod plugin_host;
 mod session;
