@@ -273,6 +273,34 @@ const layer = Layer.effect(
       const worktreeDirectory = yield* canonical(fs, input.directory)
       const stored = yield* ops.find(input.projectID, worktreeDirectory)
       if (!stored?.strategy) return yield* new InvalidDirectoryError({ directory: worktreeDirectory })
+      // FORK: evict every cached Location for this directory so its watcher/cwd cannot
+      // hold the folder on Windows while git (or the fallback delete below) removes it.
+      // Sessions may cache the directory under an explicit workspaceID, so match by
+      // directory, not by one exact ref. Drop when upstream invalidates Locations itself
+      // before worktree removal.
+      yield* locations.invalidate(Location.Ref.make({ directory: worktreeDirectory }))
+      yield* Effect.forEach(
+        (yield* locations.keys).filter((ref) => ref.directory === worktreeDirectory),
+        (ref) => locations.invalidate(ref),
+        { discard: true },
+      )
+      // FORK: deleting a held directory can lose the race against watcher teardown on
+      // Windows; retry briefly before giving up. Used by discard and the fallback below.
+      const removeDirectory = Effect.fnUntraced(function* () {
+        let message = "unknown error"
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const result = yield* fs.remove(worktreeDirectory, { recursive: true, force: true }).pipe(
+            Effect.as("ok" as const),
+            Effect.catch((error) =>
+              Effect.succeed(error instanceof globalThis.Error ? error.message : String(error)),
+            ),
+          )
+          if (result === "ok") return
+          message = result
+          if (attempt < 9) yield* Effect.sleep("250 millis")
+        }
+        return yield* new Worktree.OperationError({ message })
+      })
       // Without the project checkout, or a repository the strategy can still find, git can neither check the worktree
       // for changes nor remove it: like a dirty worktree, only a forced removal deletes the folder and its row.
       const discard = Effect.fnUntraced(function* () {
@@ -281,9 +309,7 @@ const layer = Layer.effect(
             message: `Cannot check ${worktreeDirectory} for changes because its repository is missing`,
             forceRequired: true,
           })
-        yield* fs
-          .remove(worktreeDirectory, { recursive: true, force: true })
-          .pipe(Effect.mapError((error) => new Worktree.OperationError({ message: error.message })))
+        yield* removeDirectory()
         yield* changed(input.projectID, yield* ops.remove(input.projectID, worktreeDirectory))
       })
       if (!(yield* fs.isDir(row.worktree))) return yield* discard()
@@ -297,8 +323,18 @@ const layer = Layer.effect(
         .pipe(
           Effect.as(true),
           Effect.catchIf(
-            (error) => error instanceof DirectoryUnavailableError,
-            () => Effect.succeed(false),
+            (error) => error instanceof DirectoryUnavailableError || input.force,
+            () =>
+              // FORK: git cannot remove it (metadata gone, or a Windows lock survived the
+              // invalidate): delete the leftover ourselves. Without force this is limited
+              // to the orphan case above; a forced removal the user already confirmed
+              // falls back on any git failure. Drop with the invalidate above when
+              // upstream handles these without help.
+              Effect.gen(function* () {
+                if (!(yield* fs.isDir(worktreeDirectory))) return false
+                yield* removeDirectory()
+                return true
+              }),
           ),
           Effect.mapError((error) => operationError(strategy.id, "remove", error)),
         )

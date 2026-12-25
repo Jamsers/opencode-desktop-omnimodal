@@ -499,7 +499,7 @@ describe.concurrent("Worktree", () => {
         .run()
         .pipe(Effect.orDie)
 
-      yield* worktree.remove({ directory: orphan, force: true })
+      yield* worktree.remove({ directory: orphan, force: false })
 
       expect(yield* stored(input.projectID)).not.toContainEqual({ directory: orphan, strategy: "git" })
       expect(yield* Effect.promise(() => Bun.file(orphan).exists())).toBe(false)
