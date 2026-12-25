@@ -3,21 +3,21 @@
   "app": "opencode",
   "artifact": "desktop-rune",
   "channel": "dev",
-  "sequence": 1798186696,
+  "sequence": 1798189552,
   "release": {
-    "version": "1.16.2",
+    "version": "1.16.3",
     "rollout_percent": 100,
     "required": false,
     "targets": {
       "windows-x64-zst": {
-        "url": "https://github.com/Jamsers/opencode-desktop-omnimodal/releases/download/omnimodal-v1.16.2/opencode-desktop-omnimodal-win-x64.tar.zst",
-        "size": 181674560,
-        "sha256": "7f854978c0bd7824aa7ba4b5eff6babe6e11a16850d411161c7cb2a9bf2204c6"
+        "url": "https://github.com/Jamsers/opencode-desktop-omnimodal/releases/download/omnimodal-v1.16.3/opencode-desktop-omnimodal-win-x64.tar.zst",
+        "size": 181651447,
+        "sha256": "87c92c172db702b0a3b67b1e75b4de3e85af330c5c5d649bc8d6a6912dc7c1c6"
       },
       "windows-x64": {
-        "url": "https://github.com/Jamsers/opencode-desktop-omnimodal/releases/download/omnimodal-v1.16.2/opencode-desktop-omnimodal-win-x64.tar.zst",
-        "size": 181674560,
-        "sha256": "7f854978c0bd7824aa7ba4b5eff6babe6e11a16850d411161c7cb2a9bf2204c6"
+        "url": "https://github.com/Jamsers/opencode-desktop-omnimodal/releases/download/omnimodal-v1.16.3/opencode-desktop-omnimodal-win-x64.tar.zst",
+        "size": 181651447,
+        "sha256": "87c92c172db702b0a3b67b1e75b4de3e85af330c5c5d649bc8d6a6912dc7c1c6"
       }
     }
   }
