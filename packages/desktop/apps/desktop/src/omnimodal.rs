@@ -20,7 +20,7 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{self, DialogKind, Fit};
 use opencode_ui::focus::FocusExt;
-use rune::{Cx, El, Tx, col, el, text};
+use rune::{Cx, El, Key, Tx, col, el, text};
 use serde_json::{Value, json};
 
 use crate::App;
@@ -37,11 +37,14 @@ pub struct ForkState {
     fetching: HashSet<String>,
     /// Credential id → display label, from the last accounts fetch.
     account_labels: BTreeMap<String, String>,
+    /// Provider id → its active credential id (the server lists it first).
+    active_by_provider: BTreeMap<String, String>,
     dialog: Option<KeyDialog>,
 }
 
 struct KeyDialog {
     session: String,
+    provider: String,
     accounts: Vec<(String, String)>,
     loading: bool,
 }
@@ -63,6 +66,14 @@ impl Feature<App> for ForkFeature {
                 .with_render(crate::overlays::layer::DIALOG, |s, cx| {
                     let p = crate::palette::pal(s.dark(cx));
                     render_key_dialog(s, &p, cx)
+                })
+                .with_key(|s, ev, tx| {
+                    if ev.key == Key::Escape {
+                        close_key_dialog(s, tx);
+                        true
+                    } else {
+                        false
+                    }
                 })
                 .with_dismiss(|s, tx| close_key_dialog(s, tx)),
         );
@@ -89,17 +100,31 @@ fn mirror<'a>(s: &'a App, session: &str) -> Option<&'a Value> {
     s.kernel.slots.try_get(&FORK).and_then(|f| f.metadata.get(session))
 }
 
-fn credential_label(s: &App, metadata: &Value) -> String {
-    let id = metadata.get("credentialID").and_then(Value::as_str).unwrap_or("");
-    if id.is_empty() {
-        return "Default".to_owned();
+/// The credential a chat effectively uses: its pin, else the provider's active
+/// account (first as the server lists them). `None` until accounts are fetched
+/// and nothing is pinned.
+fn effective_id(s: &App, provider: &str, metadata: &Value) -> Option<String> {
+    let pinned = metadata.get("credentialID").and_then(Value::as_str).unwrap_or("");
+    if !pinned.is_empty() {
+        return Some(pinned.to_owned());
     }
     s.kernel
         .slots
         .try_get(&FORK)
-        .and_then(|f| f.account_labels.get(id))
-        .cloned()
-        .unwrap_or_else(|| "Key".to_owned())
+        .and_then(|f| f.active_by_provider.get(provider).cloned())
+}
+
+fn credential_label(s: &App, provider: &str, metadata: &Value) -> String {
+    match effective_id(s, provider, metadata) {
+        Some(id) => s
+            .kernel
+            .slots
+            .try_get(&FORK)
+            .and_then(|f| f.account_labels.get(&id))
+            .cloned()
+            .unwrap_or_else(|| "Default".to_owned()),
+        None => "Default".to_owned(),
+    }
 }
 
 fn chip(p: &Pal, key: &'static str, help: String, label: &str, ink: rune::Color) -> El {
@@ -120,10 +145,15 @@ fn chip(p: &Pal, key: &'static str, help: String, label: &str, ink: rune::Color)
         .child(text(label.to_owned()).color(ink).shrink().truncate_fade())
 }
 
-/// The credential chip's label: the pinned account's name, or `Default`.
+/// The credential chip's label: the effective account's name (pin, else the
+/// provider's active key), or `Default` before accounts are known.
 pub fn key_label(s: &App) -> Option<String> {
     let cur = current(s)?;
-    Some(mirror(s, &cur.session).map_or_else(|| "Default".to_owned(), |m| credential_label(s, m)))
+    let provider = s.with_selection(|_, provider, _, _| provider.to_owned());
+    Some(match mirror(s, &cur.session) {
+        Some(metadata) => credential_label(s, &provider, metadata),
+        None => "Default".to_owned(),
+    })
 }
 
 /// The media chip's label: the current conversion mode for this chat.
@@ -178,16 +208,21 @@ fn ensure_fetch(s: &mut App, cur: Current) {
         }
     }
     let session = cur.session.clone();
+    let provider = s.with_selection(|_, provider, _, _| provider.to_owned());
+    let dir = session_dir(s, &cur.session);
     spawn(s, cur.server, move |srv| {
         let session = session.clone();
+        let provider = provider.clone();
         Box::pin(async move {
             let value = srv.session_metadata(&session).await.ok();
+            let accounts = fetch_accounts(&srv, &dir, &provider).await;
             Box::new(move |s: &mut App, _tx: &mut Tx| {
                 let state = s.kernel.slots.get_mut(&FORK);
                 state.fetching.remove(&session);
                 if let Some(value) = value {
-                    state.metadata.insert(session, value);
+                    state.metadata.insert(session.clone(), value);
                 }
+                cache_accounts(state, &provider, &accounts);
             }) as Apply
         })
     });
@@ -238,6 +273,27 @@ fn session_dir(s: &App, session: &str) -> String {
         .map_or_else(String::new, |info| info.directory.as_str().to_owned())
 }
 
+/// The provider's stored accounts as `(credential id, label)`, active first.
+async fn fetch_accounts(srv: &Server, dir: &str, provider: &str) -> Vec<(String, String)> {
+    match srv.integrations(Some(dir)).await {
+        Ok(list) => list
+            .into_iter()
+            .find(|i| i.id == provider)
+            .map(|i| i.accounts().iter().map(|c| (c.id.clone(), label_of(c))).collect())
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn cache_accounts(state: &mut ForkState, provider: &str, accounts: &[(String, String)]) {
+    for (id, label) in accounts {
+        state.account_labels.insert(id.clone(), label.clone());
+    }
+    if let Some((active, _)) = accounts.first() {
+        state.active_by_provider.insert(provider.to_owned(), active.clone());
+    }
+}
+
 fn open_key_dialog(s: &mut App, _tx: &mut Tx) {
     let Some(cur) = current(s) else { return };
     let provider = s.with_selection(|_, provider, _, _| provider.to_owned());
@@ -245,6 +301,7 @@ fn open_key_dialog(s: &mut App, _tx: &mut Tx) {
         let state = s.kernel.slots.get_mut(&FORK);
         state.dialog = Some(KeyDialog {
             session: cur.session.clone(),
+            provider: provider.clone(),
             accounts: Vec::new(),
             loading: true,
         });
@@ -257,24 +314,10 @@ fn open_key_dialog(s: &mut App, _tx: &mut Tx) {
         let provider = provider.clone();
         let dir = dir.clone();
         Box::pin(async move {
-            let accounts = match srv.integrations(Some(&dir)).await {
-                Ok(list) => list
-                    .into_iter()
-                    .find(|i| i.id == provider)
-                    .map(|i| {
-                        i.accounts()
-                            .iter()
-                            .map(|c| (c.id.clone(), label_of(c)))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default(),
-                Err(_) => Vec::new(),
-            };
+            let accounts = fetch_accounts(&srv, &dir, &provider).await;
             Box::new(move |s: &mut App, _tx: &mut Tx| {
                 let state = s.kernel.slots.get_mut(&FORK);
-                for (id, label) in &accounts {
-                    state.account_labels.insert(id.clone(), label.clone());
-                }
+                cache_accounts(state, &provider, &accounts);
                 if let Some(dialog) = state.dialog.as_mut()
                     && dialog.session == session
                 {
@@ -301,7 +344,20 @@ fn close_key_dialog(s: &mut App, _tx: &mut Tx) {
 
 fn select_key(s: &mut App, _tx: &mut Tx, credential: Option<String>) {
     let Some(cur) = current(s) else { return };
-    s.kernel.slots.get_mut(&FORK).dialog = None;
+    // Selecting the provider's active account clears the pin (falls back to it);
+    // selecting any other account pins it.
+    let credential = {
+        let state = s.kernel.slots.get_mut(&FORK);
+        let active = state
+            .dialog
+            .as_ref()
+            .and_then(|d| state.active_by_provider.get(&d.provider).cloned());
+        state.dialog = None;
+        match credential {
+            Some(id) if Some(&id) == active.as_ref() => None,
+            other => other,
+        }
+    };
     let session = cur.session.clone();
     spawn(s, cur.server, move |srv| {
         let session = session.clone();
@@ -338,15 +394,19 @@ fn render_key_dialog(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     let Some(dialog) = &state.dialog else {
         return Vec::new();
     };
-    let pinned = mirror(s, &dialog.session)
-        .and_then(|m| m.get("credentialID"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let mut rows = vec![key_row(p, "Default", pinned.is_empty(), None)];
-    for (id, label) in &dialog.accounts {
-        rows.push(key_row(p, label, pinned == id.as_str(), Some(id.clone())));
-    }
+    let empty = serde_json::json!({});
+    let effective = effective_id(s, &dialog.provider, mirror(s, &dialog.session).unwrap_or(&empty));
+    // Only real accounts are listed; the effective one (pin, else active) is
+    // selected. With nothing saved, one inert Default row stands in.
+    let mut rows: Vec<El> = if dialog.accounts.is_empty() && !dialog.loading {
+        vec![key_row(p, "Default", true, None)]
+    } else {
+        dialog
+            .accounts
+            .iter()
+            .map(|(id, label)| key_row(p, label, effective.as_deref() == Some(id.as_str()), Some(id.clone())))
+            .collect()
+    };
     if dialog.loading {
         rows.push(text("…").key("fork-key-loading").color(p.muted));
     }
@@ -358,7 +418,11 @@ fn render_key_dialog(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     let card = widgets::dialog_card(p, DialogKind::Form)
         .key("fork-key-card")
         .child(text("API key").key("fork-key-title").color(p.text))
-        .child(body);
+        .child(body)
+        .modal_tx(true, |s: &mut App, tx: &mut Tx| {
+            close_key_dialog(s, tx);
+            tx.animated();
+        });
     let win = widgets::dialog_window(cx, 1.0);
     widgets::sized_modal(
         KEY_OVERLAY_ID,
