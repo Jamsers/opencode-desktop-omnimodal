@@ -48,9 +48,9 @@
 This repository is **opencode-desktop-omnimodal**, a personal fork of [OpenCode](https://github.com/anomalyco/opencode) that adds omnimodal file ingestion to the desktop app: audio, video, and document files (the `file` input type OpenRouter defines) attachable by drag-and-drop or `@` file mentions, and read by models natively through OpenRouter the same way images are today. Aside from this fork's changes, the rest of this README describes stock OpenCode.
 
 - **Scope** — OpenCode Desktop with OpenRouter only.
-- **Upstream** — Tracks official OpenCode v2 releases (currently `v2.1.2`), re-synced weekly.
-- **Identity** — Versioned independently (starting at `1.0.0`) and installed as **OpenCode Omnimodal** (`ai.opencode.desktop.omnimodal`), so it co-installs beside official OpenCode. Its installers update from this repository's GitHub releases and never follow official OpenCode update channels.
-- **Media conversion** — A global composer toggle (default on) transcodes native media for model ingestion before it is attached or read: images to short-side 1080 WebP q80, video to short-side 540 at 4 fps H.264 CRF 32 with AAC-LC 48k audio at 48 kHz, and audio to mono MP3 64k at 44.1 kHz. Metadata is preserved; only audio cover art is dropped. The 20 MiB ingestion cap is applied to the converted output, and a conversion can be cancelled from the composer toast.
+- **Upstream** — Tracks official OpenCode v2 releases, re-synced weekly. Since upstream v2.6 the desktop is OpenCode (Rune), a native Rust app; the fork's conversion and model-forwarding logic rides in the bundled CLI service.
+- **Identity** — Versioned independently (starting at `1.0.0`) and installed as **OpenCode Omnimodal** (`ai.opencode.desktop.omnimodal`), so it co-installs beside official OpenCode. Updates come from this repository's own releases (a static fork feed plus a legacy `latest.yml` for pre-Rune installs) and never follow official OpenCode update channels.
+- **Media conversion** — Conversion is on by default and runs in the CLI service before media is attached or read: images to short-side 1080 WebP q80, video to short-side 540 at 4 fps H.264 CRF 32 with AAC-LC 48k audio at 48 kHz, and audio to mono MP3 64k at 44.1 kHz. Metadata is preserved; only audio cover art is dropped. The 20 MiB ingestion cap is applied to the converted output. A composer chip toggles conversion per chat (Convert/Raw), and a key chip pins a specific saved API key per chat.
 - **Not affiliated** — This fork is not built by the OpenCode team and is not affiliated with them in any way.
 
 ### Building from source
@@ -60,29 +60,25 @@ To use this fork, build it from source instead of installing official OpenCode:
 ```bash
 bun install
 
-# run the app from packages/desktop/dist/win-unpacked
+# Windows x64 installer + update archive into packages/desktop/dist-omnimodal
+# (needs Rustup for packages/desktop/rust-toolchain.toml, pwsh, and Bun on PATH)
 bun --cwd packages/desktop ./script/build-omnimodal.ts
-
-# build a Windows installer to publish on the releases page
-bun --cwd packages/desktop ./script/build-omnimodal.ts --installer
 ```
 
 Set `OPENCODE_VERSION` to change the fork's version (default `1.0.0`).
 
 ### Releasing
 
-Releases are cut with the fork's release script, which builds the host platform's installers and
-publishes a GitHub release that installed copies update from:
+Releases are cut with the fork's release script, which builds the Windows x64 installer,
+publishes a GitHub release, and updates the fork's static update feed:
 
 ```bash
 bun --cwd packages/desktop ./script/release-omnimodal.ts 1.0.2   # or --bump=patch
 ```
 
 Release tags are namespaced `omnimodal-v<version>` (upstream's legacy `v1.x` tags occupy plain
-`v1.x`), while the app version stays on the `1.x` line. electron-builder's Linux/macOS packaging
-tools are host-native, so a Windows machine builds win-x64 only: run the script again on a Linux
-or macOS host with `--attach <version> --targets=linux-x64` (or `mac-arm64`) to add that
-platform's installers to the same release.
+`v1.x`), while the app version stays on the `1.x` line and is never reused. Windows builds
+win-x64 only; there is no cross-platform attach.
 
 The installation instructions below apply to official OpenCode releases.
 
