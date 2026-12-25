@@ -380,7 +380,12 @@ pub trait AttachmentsHost: opencode_kernel::AppFeedback {
 
     /// What the selected model reads natively besides text (images, PDFs, audio; `attachments.ts:75`).
     fn attachment_input(&self) -> opencode_kit::model::AttachmentInput {
-        opencode_kit::model::AttachmentInput { image: true, pdf: true, audio: false }
+        opencode_kit::model::AttachmentInput {
+            image: true,
+            pdf: true,
+            audio: false,
+            video: false,
+        }
     }
     /// Notifies the host that the draft changed (for example, ending prompt-history recall).
     fn on_draft_edited(&mut self) {}

@@ -574,12 +574,19 @@ impl Pickers {
         let mut image = false;
         let mut pdf = false;
         let mut audio = false;
+        let mut video = false;
         self.catalog.models.for_each_ref(&m.provider, &m.id, |x| {
             image |= x.inputs.supports_image();
             pdf |= x.inputs.supports_pdf();
             audio |= x.supports_audio_on(version);
+            video |= x.inputs.supports_video();
         });
-        AttachmentInput { image, pdf, audio }
+        AttachmentInput {
+            image,
+            pdf,
+            audio,
+            video,
+        }
     }
 
     /// Borrowed form of [`Self::standard_key`] with zero heap allocations.

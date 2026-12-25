@@ -142,6 +142,11 @@ impl ModelInputs {
         self.0 & Self::AUDIO != 0
     }
 
+    #[inline]
+    pub const fn supports_video(self) -> bool {
+        self.0 & Self::VIDEO != 0
+    }
+
     /// Returns whether `kind` is enabled in this bitmask.
     #[inline]
     pub fn contains(self, kind: &str) -> bool {
@@ -567,6 +572,9 @@ pub struct AttachmentInput {
     pub image: bool,
     pub pdf: bool,
     pub audio: bool,
+    // FORK (omnimodal): video joins audio as a natively-attached modality upstream's
+    // AttachmentInput omitted; the server converts/forwards it like audio.
+    pub video: bool,
 }
 
 /// The free models' group key when paid OpenCode models are listed too, so the two keep their own

@@ -25,6 +25,12 @@ pub fn native_mime(path: &Path) -> Option<&'static str> {
         Some("gif") => Some("image/gif"),
         Some("webp") => Some("image/webp"),
         Some("pdf") => Some("application/pdf"),
+        // FORK (omnimodal): video extensions the server sniffs and forwards/converts.
+        Some("mp4" | "m4v") => Some("video/mp4"),
+        Some("mov") => Some("video/quicktime"),
+        Some("webm") => Some("video/webm"),
+        Some("mkv") => Some("video/x-matroska"),
+        Some("avi") => Some("video/x-msvideo"),
         Some(ext) => audio::mime_for_extension(ext),
         None => None,
     }
@@ -38,6 +44,7 @@ pub fn native_mime_for(path: &Path, input: opencode_kit::model::AttachmentInput)
         "application/pdf" if input.pdf => Some("application/pdf"),
         m if m.starts_with("image/") && input.image => Some(m),
         m if m.starts_with("audio/") && input.audio => Some(m),
+        m if m.starts_with("video/") && input.video => Some(m),
         _ => None,
     }
 }
