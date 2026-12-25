@@ -86,7 +86,10 @@ async function publishFeedManifest() {
   }
   const relative = "releases/opencode/desktop-rune/dev.json"
   const scratch = path.join(dist, "feed-worktree")
-  const exists = await $`git rev-parse --verify gh-pages`.quiet().nothrow().exitCode === 0
+  const exists = await $`git rev-parse --verify "gh-pages^{commit}"`
+    .text()
+    .then(() => true)
+    .catch(() => false)
   await $`git worktree remove --force ${scratch}`.quiet().nothrow()
   if (exists) await $`git worktree add ${scratch} gh-pages`.quiet()
   else await $`git worktree add --orphan -b gh-pages ${scratch}`.quiet()
