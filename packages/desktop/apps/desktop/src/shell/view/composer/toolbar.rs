@@ -280,7 +280,7 @@ fn items_inner(
     let dictating = crate::dictation::is_active(s) || crate::dictation::has_error(s);
     let shell_w = shell_exit_w(s);
     // FORK (omnimodal): reserve room for the key + media conversion chips.
-    let fork_w = if crate::omnimodal::has_chips(s) { 60.0 } else { 0.0 };
+    let fork_w = fork_width(s);
     let fold_with = move |effort_w: Option<f32>| {
         folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, effort_w, has_mic, dictating, fork_w)
     };
@@ -297,12 +297,12 @@ fn items_inner(
     out.extend(agent.map(hidden));
     // FORK (omnimodal): credential pin chip leads the model controls.
     if let Some(chip) = crate::omnimodal::key_chip(s, p) {
-        out.push(hidden(chip));
+        out.push(hidden(chip.shrink().min_w(0.0)));
     }
     if meta.presets {
         out.push(hidden(opencode_pickers::presets::view::trigger(s, p, fold.chevrons).shrink().min_w(0.0)));
         if let Some(chip) = crate::omnimodal::media_chip(s, p) {
-            out.push(hidden(chip));
+            out.push(hidden(chip.shrink().min_w(0.0)));
         }
     } else {
         out.push(hidden(
@@ -323,7 +323,7 @@ fn items_inner(
         }
         // FORK (omnimodal): media conversion chip sits between variant and speed.
         if let Some(chip) = crate::omnimodal::media_chip(s, p) {
-            out.push(hidden(chip));
+            out.push(hidden(chip.shrink().min_w(0.0)));
         }
         if let Some(sp) = opencode_pickers::view::speed_trigger(s, p, fold.chevrons) {
             out.push(hidden(sp));
@@ -373,8 +373,17 @@ fn fold_for_mic(s: &App, scope: &str, dictating: bool, meta: &ToolbarModelMeta) 
     let m = meta.measured(s);
     let shell_w = shell_exit_w(s);
     let eff = m.effort_w.filter(|_| !m.default_effort);
-    let fork_w = if crate::omnimodal::has_chips(s) { 60.0 } else { 0.0 };
+    let fork_w = fork_width(s);
     folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, eff, true, dictating, fork_w)
+}
+
+/// FORK (omnimodal): measured width of the key + media text chips (`8` px padding
+/// per side, counted as one fold item), or `0` when no session is open.
+fn fork_width(s: &App) -> f32 {
+    match (crate::omnimodal::key_label(s), crate::omnimodal::media_label(s)) {
+        (Some(key), Some(media)) => narrow::text_w(&key, UI) + narrow::text_w(media, UI) + 32.0,
+        _ => 0.0,
+    }
 }
 
 fn shell_exit_w(s: &App) -> Option<f32> {

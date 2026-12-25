@@ -20,7 +20,7 @@ use opencode_ui::dialog::DialogSize;
 use opencode_ui::palette::Pal;
 use opencode_ui::widgets::{self, DialogKind, Fit};
 use opencode_ui::focus::FocusExt;
-use rune::{Cx, El, Icon, Tx, col, el, icon, text};
+use rune::{Cx, El, Tx, col, el, text};
 use serde_json::{Value, json};
 
 use crate::App;
@@ -28,16 +28,6 @@ use crate::jobs::Apply;
 use crate::shell::nav::route::Route;
 
 const KEY_OVERLAY_ID: &str = "fork.key-dialog";
-const KEY_ICON: Icon = Icon {
-    name: "fork-key",
-    view: 24.0,
-    body: r#"<circle cx="8" cy="16" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11.2 12.8 20 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 8l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
-};
-const MEDIA_ICON: Icon = Icon {
-    name: "fork-media",
-    view: 24.0,
-    body: r#"<path d="M4 8h12m0 0-3.5-3.5M16 8l-3.5 3.5M20 16H8m0 0 3.5-3.5M8 16l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
 
 #[derive(Default)]
 pub struct ForkState {
@@ -95,11 +85,6 @@ fn current(s: &App) -> Option<Current> {
     }
 }
 
-/// Whether the fork chips show (an existing session is open).
-pub fn has_chips(s: &App) -> bool {
-    current(s).is_some()
-}
-
 fn mirror<'a>(s: &'a App, session: &str) -> Option<&'a Value> {
     s.kernel.slots.try_get(&FORK).and_then(|f| f.metadata.get(session))
 }
@@ -117,11 +102,12 @@ fn credential_label(s: &App, metadata: &Value) -> String {
         .unwrap_or_else(|| "Key".to_owned())
 }
 
-fn chip(p: &Pal, key: &'static str, help: String, glyph: &'static Icon, ink: rune::Color) -> El {
+fn chip(p: &Pal, key: &'static str, help: String, label: &str, ink: rune::Color) -> El {
     el()
         .key(key)
         .role("button")
-        .size(28.0, 28.0)
+        .h(28.0)
+        .px(8.0)
         .radius(6.0)
         .center()
         .preserve_focus_on_press(true)
@@ -131,29 +117,39 @@ fn chip(p: &Pal, key: &'static str, help: String, glyph: &'static Icon, ink: run
         .help(help)
         .hover(p.hover)
         .press(p.pressed)
-        .child(icon(glyph, 16.0).color(ink))
+        .child(text(label.to_owned()).color(ink).shrink().truncate_fade())
+}
+
+/// The credential chip's label: the pinned account's name, or `Default`.
+pub fn key_label(s: &App) -> Option<String> {
+    let cur = current(s)?;
+    Some(mirror(s, &cur.session).map_or_else(|| "Default".to_owned(), |m| credential_label(s, m)))
+}
+
+/// The media chip's label: the current conversion mode for this chat.
+pub fn media_label(s: &App) -> Option<&'static str> {
+    let cur = current(s)?;
+    let raw = mirror(s, &cur.session).is_some_and(|m| m.get("mediaConversion") == Some(&Value::Bool(false)));
+    Some(if raw { "Raw" } else { "Convert" })
 }
 
 /// The credential chip: shows the pinned account (or Default) and opens the key dialog.
 pub fn key_chip(s: &App, p: &Pal) -> Option<El> {
-    let cur = current(s)?;
-    let label = mirror(s, &cur.session).map_or_else(|| "Default".to_owned(), |m| credential_label(s, m));
+    let label = key_label(s)?;
     Some(
-        chip(p, "fork-key", format!("API key: {label}"), &KEY_ICON, p.icon_muted)
+        chip(p, "fork-key", format!("API key: {label}"), &label, p.muted)
             .on_press(|s: &mut App, tx: &mut Tx| open_key_dialog(s, tx)),
     )
 }
 
 /// The media-conversion chip: toggles this chat's conversion override on press.
 pub fn media_chip(s: &App, p: &Pal) -> Option<El> {
-    let cur = current(s)?;
-    let raw = mirror(s, &cur.session).is_some_and(|m| m.get("mediaConversion") == Some(&Value::Bool(false)));
-    let (help, ink) = if raw {
-        ("Media conversion: Raw".to_owned(), p.faint)
-    } else {
-        ("Media conversion: Convert".to_owned(), p.icon_muted)
-    };
-    Some(chip(p, "fork-media", help, &MEDIA_ICON, ink).on_press(|s: &mut App, tx: &mut Tx| toggle_media(s, tx)))
+    let label = media_label(s)?;
+    let ink = if label == "Raw" { p.faint } else { p.muted };
+    Some(
+        chip(p, "fork-media", format!("Media conversion: {label}"), label, ink)
+            .on_press(|s: &mut App, tx: &mut Tx| toggle_media(s, tx)),
+    )
 }
 
 /// Session-event hook (from `session/events`): mirror metadata updates and lazily
