@@ -304,7 +304,7 @@ describe("ReadTool", () => {
       expect(readCatalog.signature).not.toContain("lineCount")
       expect(readCatalog.signature).toContain("@integer @exclusiveMinimum 0")
       expect(inCodeMode.codeModeCatalog?.tools[0]?.description).toBe(
-        "Read a file or directory: text, images, PDFs, documents, audio, and video. Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts. Use `Bun.file` to read files without these limits.",
+        "Read a file or directory: text, images, PDFs, documents, audio, and video. Media is attached to the execute result as message content when the model supports it (converted to webp/mp3/mp4 when needed) even if the program doesn't return it. The original file remains at its path. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts. Use `file(path)` to read files without these limits.",
       )
       const demoted = yield* registry.snapshot(undefined, { tools: { direct: new Set(["read"]) } })
       expect(demoted.definitions.map((tool) => tool.name)).toEqual(["read", "execute"])
